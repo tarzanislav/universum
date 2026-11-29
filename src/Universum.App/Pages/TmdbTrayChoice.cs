@@ -8,10 +8,17 @@ namespace Universum.App.Pages;
 
 /// <summary>
 /// A title of the Zásobník TMDB as a list shows it: "Vymyslený film (2026) · film"; the first film after the series is
-/// set apart by a line (owner, 14. 11. 2026: the series first, then the films).
+/// set apart by a line (owner, 14. 11. 2026: the series first, then the films). A class, not a record (29. 11. 2026): a list
+/// refreshed must not find the title chosen before as "the same" row and choose it again.
 /// </summary>
-public sealed record TmdbTrayRow(TmdbTrayEntry Entry, int Posters = 0, bool StartsFilms = false)
+public sealed class TmdbTrayRow(TmdbTrayEntry entry, int posters = 0, bool startsFilms = false)
 {
+    public TmdbTrayEntry Entry { get; } = entry;
+
+    public int Posters { get; } = posters;
+
+    public bool StartsFilms { get; } = startsFilms;
+
     public string Label => Entry.Display + " · " + (Entry.Kind == MediaKind.Series ? Loc.T("seriál") : Loc.T("film")) +
                            (Posters > 0 ? " · " + Loc.F("plagáty: {0}", Posters) : "");
 
@@ -28,6 +35,7 @@ public sealed class TmdbTrayChoice : ObservableObject
     private readonly AppServices _services;
     private readonly Func<TmdbTrayEntry, Task> _chosen;
     private string _note = "";
+    private bool _refreshing;
 
     public TmdbTrayChoice(AppServices services, Func<TmdbTrayEntry, Task> chosen)
     {
@@ -35,8 +43,18 @@ public sealed class TmdbTrayChoice : ObservableObject
         _chosen = chosen;
         services.TmdbTray.Changed += () =>
         {
-            OnPropertyChanged(nameof(Rows));
-            OnPropertyChanged(nameof(HasRows));
+            // owner, 29. 11. 2026: a title added in the browser chose the title chosen before once more (the box found it in
+            // the new list) – Hromadné gave its films that title again; what the box chooses while its list is refreshed is ignored
+            _refreshing = true;
+            try
+            {
+                OnPropertyChanged(nameof(Rows));
+                OnPropertyChanged(nameof(HasRows));
+            }
+            finally
+            {
+                _refreshing = false;
+            }
         };
         ReadBrowserCommand = new AsyncRelayCommand(ReadBrowserAsync);
     }
@@ -60,7 +78,7 @@ public sealed class TmdbTrayChoice : ObservableObject
         get => null;
         set
         {
-            if (value is not null)
+            if (value is not null && !_refreshing)
             {
                 BackgroundWork.Run(_chosen(value.Entry));
             }

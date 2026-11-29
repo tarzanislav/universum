@@ -310,7 +310,8 @@ public static class BatchPlanner
         }
 
         var placement = library.Libraries.For(path).Place(item.Target, title, episode, profile).WithAddition(item.Group.Decisions.Additions.GetValueOrDefault(path));
-        if (placement.EstimatedPathLength(new FileInfo(path).Length) > LibraryNames.MaxPathLength)
+        // the size as far as known: a file moved meanwhile (superrýchle, another program) stops nothing (owner, 29. 11. 2026)
+        if (placement.EstimatedPathLength(item.FileSize) > LibraryNames.MaxPathLength)
         {
             reasons.Add(new ReviewReason(ReviewReasonKind.PathTooLong));
         }

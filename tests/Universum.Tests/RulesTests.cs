@@ -241,6 +241,39 @@ public sealed class RulesTests
     }
 
     [Test]
+    public void FullSubtitlesAreNeverForced()
+    {
+        // owner, 9. 12. 2026: „Forced majú pár kB, nemôžu mať 30 kB“ – full subtitles marked forced (by the flag or the name)
+        // stay full; forced only when clearly small against the full track and the length of the film
+        var full = Subs(2, "cze", null) with { StatisticsFrames = 1_300, StatisticsBytes = 60_000, IsTextSubtitles = true };
+        var flagged = Subs(3, "cze", "Forced") with { StatisticsFrames = 620, StatisticsBytes = 30_000, IsTextSubtitles = true, Flags = new TrackFlags { Forced = true } };
+        var film = File(Video(0), Audio(1, "eng", null), full, flagged) with { Duration = TimeSpan.FromMinutes(100) };
+        Assert.True(ForcedSubtitles.Judge(film, flagged).Verdict == ForcedVerdict.Full && UniversumRules.Apply(film).For(3).Role != TrackRole.Forced,
+            "30 kB beside 60 kB: full, though the file says forced");
+        Assert.True(ForcedSubtitles.FullByAmount(film, flagged) is not null && ForcedSubtitles.ByAmount(film, flagged) is null, "said as full");
+
+        var alone = File(Video(0), Audio(1, "eng", null), flagged) with { Duration = TimeSpan.FromMinutes(100) };
+        Assert.True(ForcedSubtitles.Judge(alone, flagged).Verdict == ForcedVerdict.Full && !UniversumRules.IsForced(alone, flagged, RuleProfile.Default),
+            "the only track: 620 subtitles in 100 minutes are full");
+        Assert.True(ForcedSubtitles.Judge(File(Video(0), flagged), flagged).Verdict == ForcedVerdict.Full, "without the length: 30 kB of text is full");
+
+        var small = flagged with { Id = 4, StatisticsFrames = 25, StatisticsBytes = 1_200 };
+        Assert.True(ForcedSubtitles.Judge(film with { Tracks = [.. film.Tracks, small] }, small).Verdict == ForcedVerdict.Forced, "25 subtitles, 1.2 kB: forced");
+        var smallFile = File(Video(0), Audio(1, "eng", null), full, small with { Flags = new TrackFlags(), Name = null }) with { Duration = TimeSpan.FromMinutes(100) };
+        Assert.True(UniversumRules.Apply(smallFile).For(4).Role == TrackRole.Forced, "and forced without any flag");
+
+        // between forced and full: the amount does not tell – the flag or the name decides
+        var between = Subs(5, "cze", null) with { StatisticsFrames = 220, StatisticsBytes = 9_000, IsTextSubtitles = true };
+        var wide = File(Video(0), Audio(1, "eng", null), full with { StatisticsFrames = 1_400 }, between) with { Duration = TimeSpan.FromMinutes(120) };
+        Assert.True(ForcedSubtitles.Judge(wide, between).Verdict == ForcedVerdict.Unknown && !UniversumRules.IsForced(wide, between, RuleProfile.Default) &&
+                    UniversumRules.IsForced(wide, between with { Flags = new TrackFlags { Forced = true } }, RuleProfile.Default),
+            "220 of 1 400 in 120 minutes: the flag decides");
+
+        // the user's choice wins over the amount
+        Assert.True(UniversumRules.IsForced(film, flagged, RuleProfile.Default, new TrackDecisions { Forced = new Dictionary<int, bool> { [3] = true } }), "the user's choice");
+    }
+
+    [Test]
     public void ImageSubtitlesAreNotComparedWithText()
     {
         // review: PGS counts two frames for a subtitle and megabytes of pictures – full Czech SRT beside English SDH in

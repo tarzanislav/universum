@@ -489,7 +489,10 @@ public sealed class RulesPageViewModel : ObservableObject
                 LanguageNote = !_languages.ContainsKey(track.TrackId) && _detected.TryGetValue(track.TrackId, out var note)
                     ? Loc.F("návrh UNIVERSUM: {0} – {1}", note.Certain ? Loc.T("isté") : Loc.T("najpravdepodobnejšie"), note.Detail)
                     : "",
-                ForcedNote = track.Type != TrackType.Subtitles || _forced.ContainsKey(track.TrackId) || track.Source.Flags.Forced ? ""
+                ForcedNote = track.Type != TrackType.Subtitles || _forced.ContainsKey(track.TrackId) ? ""
+                    : ForcedSubtitles.FullByAmount(_file, track.Source) is { } full && (track.Source.Flags.Forced || Core.Text.Words.ContainsAny(track.Source.Name, _services.Profile.ForcedKeywords))
+                        ? Loc.F("úplné titulky – „Forced“ v súbore nesedí ({0})", full)
+                    : track.Source.Flags.Forced ? ""
                     : ForcedSubtitles.ByAmount(_file, track.Source) is { } amount && track.Role == TrackRole.Forced ? Loc.F("návrh UNIVERSUM: forced – {0}", amount)
                     : "",
                 ForcedChanged = ForcedChanged,

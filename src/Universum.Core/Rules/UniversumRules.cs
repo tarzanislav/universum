@@ -214,11 +214,19 @@ public static class UniversumRules
             : TrackRole.Main;
     }
 
-    /// <summary>The subtitles are forced: the user's choice, else the flag, the name or the small amount (in this order).</summary>
+    /// <summary>
+    /// The subtitles are forced: the user's choice; else a clear amount (few subtitles: forced; clearly full ones: never
+    /// forced, owner 9. 12. 2026 – a flag or name "Forced" on full subtitles is wrong); else the flag or the name.
+    /// </summary>
     public static bool IsForced(MediaFile file, MediaTrack track, RuleProfile profile, TrackDecisions? decisions = null) =>
         decisions?.Forced.TryGetValue(track.Id, out var confirmed) == true
             ? confirmed
-            : track.Flags.Forced || Words.ContainsAny(track.Name, profile.ForcedKeywords) || ForcedSubtitles.ByAmount(file, track) is not null;
+            : ForcedSubtitles.Judge(file, track).Verdict switch
+            {
+                ForcedVerdict.Forced => true,
+                ForcedVerdict.Full => false,
+                _ => track.Flags.Forced || Words.ContainsAny(track.Name, profile.ForcedKeywords),
+            };
 
     /// <summary>A name already made of the required random characters is kept, so the rules are idempotent.</summary>
     private static string VideoName(MediaTrack video, RuleProfile profile)

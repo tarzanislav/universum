@@ -567,6 +567,8 @@ public sealed class SlotRow : ObservableObject
     /// UNIVERSUM's suggestion, changed with the check box).
     /// </summary>
     public string ForcedHint => !IsSubtitles || Group.Decisions.Forced.ContainsKey(Key) ? ""
+        : (Track.Flags.Forced || Core.Text.Words.ContainsAny(Track.Name, _profile.ForcedKeywords)) && ForcedSubtitles.FullByAmount(Group.Representative, Track) is { } full
+            ? Loc.F("úplné titulky – „Forced“ v súbore nesedí ({0})", full)
         : Track.Flags.Forced ? Loc.T("forced v súbore")
         : Core.Text.Words.ContainsAny(Track.Name, _profile.ForcedKeywords) ? Loc.T("forced podľa názvu")
         : ForcedSubtitles.ByAmount(Group.Representative, Track) is { } amount ? Loc.F("NÁVRH UNIVERSUM: forced – {0}", amount)

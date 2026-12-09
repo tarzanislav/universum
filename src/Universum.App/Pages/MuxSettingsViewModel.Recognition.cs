@@ -198,6 +198,12 @@ public sealed partial class MuxSettingsViewModel
     // why the track is forced: a word of its name or of its file's name, or its amount
     private string? Forced(MuxTrackRow row)
     {
+        // owner, 9. 12. 2026: clearly full subtitles are never forced, whatever their name says
+        if (ForcedSubtitles.FullByAmount(row.Input.File, row.Track) is not null)
+        {
+            return null;
+        }
+
         var keywords = _services.Profile.ForcedKeywords;
         if (Core.Text.Words.ContainsAny(row.Name, keywords) || Core.Text.Words.ContainsAny(row.Track.Name, keywords))
         {

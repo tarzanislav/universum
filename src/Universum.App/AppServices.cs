@@ -131,9 +131,29 @@ public sealed partial class AppServices
         get
         {
             var profile = Settings.Profile ?? RuleProfile.Default;
-            return profile.KeepMp4 == Settings.KeepMp4 && profile.Automatic == Settings.AutomaticDecisions
+            // TEST: staré rozloženie – the old layout decides as before (everything a suggestion)
+            var automatic = Settings.OldBatchLayout ? AutomaticDecisions.Careful : Settings.AutomaticDecisions;
+            return profile.KeepMp4 == Settings.KeepMp4 && profile.Automatic == automatic
                 ? profile
-                : profile with { KeepMp4 = Settings.KeepMp4, Automatic = Settings.AutomaticDecisions };
+                : profile with { KeepMp4 = Settings.KeepMp4, Automatic = automatic };
+        }
+    }
+
+    /// <summary>TEST: staré rozloženie – the layout of Hromadné spracovanie chosen in Nastavenia changed.</summary>
+    public event Action? BatchLayoutChanged;
+
+    /// <summary>TEST: staré rozloženie – Hromadné spracovanie in the window as it was (saved at once).</summary>
+    public bool OldBatchLayout
+    {
+        get => Settings.OldBatchLayout;
+        set
+        {
+            if (value != Settings.OldBatchLayout)
+            {
+                Settings.OldBatchLayout = value;
+                Settings.Save();
+                BatchLayoutChanged?.Invoke();
+            }
         }
     }
 

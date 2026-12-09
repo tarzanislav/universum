@@ -32,6 +32,13 @@ internal static partial class SelfTest
         File.Copy(Path.Combine(media, "cz-only.mkv"), Path.Combine(folder, "cz-only.mkv"), overwrite: true);
         var batch = model.Batch;
         model.SelectedTool = model.Tools.First(t => t.Page == batch);
+        // owner, 9. 12. 2026: Prehľad is the main window; the old layout is a choice in Nastavenia (TEST: staré rozloženie)
+        Check(batch.ShowOverview && !batch.OldLayout && batch.CanSwitchView, "batch: Prehľad is the main window");
+        services.OldBatchLayout = true;
+        Check(!batch.ShowOverview && batch.ShowDetailsArea && !batch.CanSwitchView && services.Profile.Automatic == Core.Rules.AutomaticDecisions.Careful,
+            "batch: the old layout – the window as it was, the decisions as before");
+        services.OldBatchLayout = false;
+        Check(batch.ShowOverview && services.Profile.Automatic == Core.Rules.AutomaticDecisions.Balanced, "batch: the new layout again, Vyvážené by default");
 
         // owner's report (27. 10.): streams kept in the output folder were not found – only MOVIES and TVSHOWS are skipped
         var library = Path.Combine(_outputDirectory, "library");
@@ -64,6 +71,15 @@ internal static partial class SelfTest
                 "batch: MP4, TS and AVI are analysed and planned as a new MKV – " + batch.Summary + " | " +
                 string.Join(", ", batch.Items.Select(i => $"{Path.GetFileName(i.File.Path)} {i.Status}")));
             await Screenshot(window, "batch-other-formats.png");
+
+            // owner, 9. 12. 2026: Prehľad – what UNIVERSUM decided, Prijímam a spustiť; Podrobnosti for the tests that follow
+            batch.ShowDetails = false;
+            Check(batch.ShowOverview && batch.HasOverview && batch.OverviewHeadline.Length > 0 && batch.AcceptRunText.StartsWith("Prijímam a spustiť (", StringComparison.Ordinal),
+                $"batch: Prehľad says what was decided – {batch.OverviewHeadline} | {batch.OverviewDetail} | ⚠ {batch.ProbableCards.Count}, čaká {batch.WaitingCards.Count}, isté {batch.SureCards.Count}");
+            await Screenshot(window, "batch-prehlad.png");
+            batch.AcceptAllCommand.Execute(null);
+            Check(batch.RunState.StartsWith("Prijaté najpravdepodobnejšie:", StringComparison.Ordinal), "batch: Len prijať – " + batch.RunState);
+            batch.ShowDetails = true;
             Directory.Delete(kept, recursive: true);
 
             // owner, 28. 10.: the language of audio tracks from their speech (whisper.cpp and FFmpeg installed with the

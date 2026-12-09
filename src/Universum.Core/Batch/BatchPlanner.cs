@@ -181,8 +181,10 @@ public static class BatchPlanner
             if (Evidence(track, key, group, file.Path) is { } found)
             {
                 evidence[key] = found;
-                if (found.IsUsable && (track.Language.IsUndetermined ||
-                                       found.Source is EvidenceSource.FileDecision or EvidenceSource.GroupDecision or EvidenceSource.SubtitleAnalysis or EvidenceSource.SpeechCheck))
+                // owner, 9. 12. 2026: with Full automatic decisions also the most probable language is used (marked ⚠)
+                if ((found.IsUsable || (profile.Automatic == AutomaticDecisions.Full && found.Confidence == Confidence.Medium && !found.Language.IsUndetermined)) &&
+                    (track.Language.IsUndetermined ||
+                     found.Source is EvidenceSource.FileDecision or EvidenceSource.GroupDecision or EvidenceSource.SubtitleAnalysis or EvidenceSource.SpeechCheck))
                 {
                     languages[track.Id] = found.Language;
                 }
@@ -236,7 +238,8 @@ public static class BatchPlanner
 
         var slots = SlotKey.Of(file).ToDictionary(x => x.Track.Id, x => x.Key);
         var reasons = new List<ReviewReason>();
-        foreach (var issue in target.Issues.Where(i => i.IsBlocking))
+        // owner, 9. 12. 2026: a file without sound may be processed as it is (Spracovať aj tak, Prijímam)
+        foreach (var issue in target.Issues.Where(i => i.IsBlocking && !(i.Kind == RuleIssueKind.NoAudio && group.Decisions.ProcessAnyway.Contains(file.Path))))
         {
             reasons.Add(issue.Kind switch
             {
@@ -325,13 +328,16 @@ public static class BatchPlanner
     /// language; a doubtful suggestion (to be confirmed at the track) and a language chosen already stay. How many were
     /// accepted.
     /// </summary>
-    public static int AcceptLanguageSuggestions(BatchGroup group)
+    public static int AcceptLanguageSuggestions(BatchGroup group) => AcceptLanguageSuggestions(group, doubtful: false);
+
+    /// <summary>The language suggestions of a group become its decisions; <paramref name="doubtful"/>: those with a warning too (Prijímam).</summary>
+    public static int AcceptLanguageSuggestions(BatchGroup group, bool doubtful)
     {
         var accepted = 0;
         foreach (var (key, track) in SlotKey.Of(group.Representative))
         {
             if (!group.Decisions.Languages.ContainsKey(key) &&
-                Evidence(track, key, group) is { Confidence: Confidence.Medium, NeedsOwnConfirmation: false } suggestion)
+                Evidence(track, key, group) is { Confidence: Confidence.Medium } suggestion && (doubtful || !suggestion.NeedsOwnConfirmation))
             {
                 group.Decisions.Languages[key] = suggestion.Language;
                 accepted++;
@@ -342,7 +348,7 @@ public static class BatchPlanner
         {
             foreach (var (key, track) in SlotKey.Of(file).Where(x => x.Key.Type == TrackType.Audio && x.Track.Language.IsUndetermined))
             {
-                if (group.FileSuggestion(file.Path, key) is { NeedsOwnConfirmation: false } &&
+                if (group.FileSuggestion(file.Path, key) is { } heard && (doubtful || !heard.NeedsOwnConfirmation) &&
                     Evidence(track, key, group, file.Path) is { Confidence: Confidence.Medium } own)
                 {
                     group.Decisions.SetFileLanguage(file.Path, key, own.Language);
@@ -352,6 +358,48 @@ public static class BatchPlanner
         }
 
         return accepted;
+    }
+
+    /// <summary>
+    /// "Prijímam" for the tracks and the files (owner, 9. 12. 2026 – the most probable is taken for everything still
+    /// open): every language suggestion becomes a decision, also one with a warning; of two or more pictures the largest
+    /// stays; a file stopped by what may be overridden – a missing track of the template, the same episode twice (the
+    /// second gets a number), an episode TMDB does not know, another series in the folder, an episode among films, no
+    /// sound – is processed anyway. Extras stay out and a file of a MEGA batch stays in it. The plan is to be made again
+    /// afterwards. How many decisions were taken.
+    /// </summary>
+    public static int AcceptMostProbable(IReadOnlyList<BatchItem> items)
+    {
+        var taken = 0;
+        foreach (var group in items.Select(i => i.Group).Distinct())
+        {
+            taken += AcceptLanguageSuggestions(group, doubtful: true);
+        }
+
+        foreach (var item in items)
+        {
+            if (item.Reasons.Any(r => r.Kind == ReviewReasonKind.MultipleVideoTracks) &&
+                SlotKey.Videos(item.File).Where(v => !item.Group.Decisions.Removed.Contains(v.Key)).ToList() is { Count: > 1 } videos)
+            {
+                // the largest picture (more pixels; the first of equal ones) is the film
+                var kept = videos.OrderByDescending(v => Pixels(v.Track)).First().Key;
+                foreach (var (key, _) in videos.Where(v => v.Key != kept))
+                {
+                    item.Group.Decisions.Removed.Add(key);
+                    taken++;
+                }
+            }
+
+            if (item.Reasons.Any(r => r.CanBeOverridden && r.Kind != ReviewReasonKind.ExtraFile) && item.Group.Decisions.ProcessAnyway.Add(item.File.Path))
+            {
+                taken++;
+            }
+        }
+
+        return taken;
+
+        static long Pixels(MediaTrack track) =>
+            track.PixelDimensions?.Split('x') is [var w, var h] && long.TryParse(w, out var width) && long.TryParse(h, out var height) ? width * height : 0;
     }
 
     /// <summary>

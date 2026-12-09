@@ -127,6 +127,12 @@ public sealed class AppSettings
     /// </summary>
     public bool KeepMp4 { get; set; }
 
+    /// <summary>
+    /// How much UNIVERSUM decides by itself (owner, 9. 12. 2026): Balanced by default – what it knows surely; Full – also
+    /// the most probable; Careful – everything a suggestion, as before.
+    /// </summary>
+    public Core.Rules.AutomaticDecisions AutomaticDecisions { get; set; } = Core.Rules.AutomaticDecisions.Balanced;
+
     /// <summary>Poznámky: a link of TMDB shown by the name of its film or series (owner, 7. 11. 2026: Meno namiesto linku).</summary>
     public bool NoteLinkNames { get; set; }
 

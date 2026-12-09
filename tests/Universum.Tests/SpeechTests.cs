@@ -3,6 +3,8 @@ using Universum.Core.Batch;
 using Universum.Core.Media;
 using Universum.Core.MkvToolNix;
 using Universum.Core.Processes;
+using Universum.Core.Rules;
+using Universum.Core.Templates;
 using Universum.Core.Speech;
 using Universum.Core.Text;
 
@@ -405,9 +407,9 @@ public sealed class SpeechTests
         Assert.Equal(3, known, "the named track of each film");
         Assert.True(targets.All(t => !t.ForGroup && t.Key == key), "each for its own file");
 
-        // a series: one episode speaks for the group
+        // a series (owner, 9. 12. 2026): its first, middle and last episode, each on its own – then it decides together
         var (episodes, _) = SpeechTargets.ForGroups([films], series: true);
-        Assert.True(episodes is [{ ForGroup: true, File.Path: "a.mkv" }], "one episode");
+        Assert.True(episodes.Select(e => e.File.Path).SequenceEqual(["a.mkv", "b.mkv", "c.mkv"]) && episodes.All(e => !e.ForGroup), "three episodes");
 
         // a film heard (or decided) is not heard again; its suggestion wins over the group's for that file only
         SpeechTargets.Keep(targets[1], new LanguageEvidence(LanguageTag.FromCode("en"), Confidence.Medium, EvidenceSource.Speech));
@@ -421,6 +423,113 @@ public sealed class SpeechTests
             "the choice for the film");
         Assert.Equal("cs", BatchPlanner.Evidence(track, key, films)?.Language.Primary, "the group as a whole");
     }
+
+    [Test]
+    public void SureSpeechAndTheSpeechOfASeries()
+    {
+        static SpokenLanguageResult Said(string language, int pieces = 3, string? doubt = null) =>
+            new(language, 1, [.. Enumerable.Range(0, pieces).Select(i => new SpeechPiece(TimeSpan.FromMinutes(i), language, 0.9))], doubt);
+        static MediaFile Episode(int number) => new()
+        {
+            Path = $"S01E{number:00}.mkv", ContainerType = "Matroska",
+            Tracks = [new MediaTrack { Id = 0, Number = 1, Type = TrackType.Video, CodecId = "V_MPEG4/ISO/AVC", Language = LanguageTag.Undetermined },
+                      new MediaTrack { Id = 1, Number = 2, Type = TrackType.Audio, CodecId = "A_AC3", Language = LanguageTag.Undetermined }],
+        };
+
+        // owner, 9. 12. 2026: speech heard surely (two or more pieces alike, no doubt) is used by itself; else the most probable
+        Assert.True(SpeechTargets.Heard(Said("en"), AutomaticDecisions.Balanced) is { IsUsable: true, Source: EvidenceSource.Speech }, "sure");
+        Assert.True(SpeechTargets.Heard(Said("en", pieces: 1), AutomaticDecisions.Balanced) is { IsUsable: false }, "one piece is not sure");
+        Assert.True(SpeechTargets.Heard(Said("en", doubt: "reč len pod hlasnou hudbou"), AutomaticDecisions.Balanced) is { IsUsable: false }, "a doubt");
+        Assert.True(SpeechTargets.Heard(Said("en"), AutomaticDecisions.Careful) is { IsUsable: false }, "careful: only a suggestion");
+        Assert.True(SpeechTargets.Heard(new SpokenLanguageResult(null, 0, [], "nič"), AutomaticDecisions.Balanced) is null, "nothing heard");
+
+        var key = new SlotKey(TrackType.Audio, 0);
+        BatchGroup Series()
+        {
+            var group = new BatchGroup("S", 0);
+            group.Files.AddRange(Enumerable.Range(1, 8).Select(Episode));
+            return group;
+        }
+
+        void Hear(SpeechTarget target, string language, int pieces = 3) => SpeechTargets.Keep(target, SpeechTargets.Heard(Said(language, pieces), AutomaticDecisions.Balanced)!);
+        bool IsSeries(BatchGroup _) => true;
+
+        // the sample agrees surely: nothing more is heard, the series' language is used for every episode
+        var series = Series();
+        var sample = SpeechTargets.ForGroups([series], IsSeries).Targets;
+        Assert.True(sample.Select(s => s.File.Path).SequenceEqual(["S01E01.mkv", "S01E05.mkv", "S01E08.mkv"]), "first, middle, last");
+        foreach (var target in sample)
+        {
+            Hear(target, "cs");
+        }
+
+        Assert.Equal(0, SpeechTargets.ToFollow([series], IsSeries).Count, "the sample agrees surely");
+        SpeechTargets.Settle([series], IsSeries, AutomaticDecisions.Balanced);
+        Assert.True(BatchPlanner.Evidence(series.Files[2].Tracks[1], key, series, "S01E03.mkv") is { IsUsable: true } unheard && unheard.Language.Primary == "cs",
+            "an episode not heard follows the series");
+        Assert.Equal("cs", AudioOf(BatchPlanner.Plan(new BatchAnalysis("/", false, [series], [], []), BatchTemplate.RulesOnly, RuleProfile.Default)[2]), "written without asking");
+
+        // the sample does not agree: every episode is heard; 7 of 8 decide, the other one is the most probable (⚠)
+        series = Series();
+        sample = SpeechTargets.ForGroups([series], IsSeries).Targets;
+        Hear(sample[0], "cs");
+        Hear(sample[1], "en");
+        Hear(sample[2], "cs", pieces: 1);
+        var follow = SpeechTargets.ToFollow([series], IsSeries);
+        Assert.Equal(5, follow.Count, "the other episodes");
+        foreach (var target in follow)
+        {
+            Hear(target, "cs");
+        }
+
+        SpeechTargets.Settle([series], IsSeries, AutomaticDecisions.Balanced);
+        Assert.True(BatchPlanner.Evidence(series.Files[4].Tracks[1], key, series, "S01E05.mkv") is { IsUsable: false } other && other.Language.Primary == "en" &&
+                    other.Detail!.Contains("7 z 8"), "a sure other language is not overwritten – it waits for Prijímam");
+        Assert.True(BatchPlanner.Evidence(series.Files[7].Tracks[1], key, series, "S01E08.mkv") is { IsUsable: true } unsure && unsure.Language.Primary == "cs",
+            "an unsure episode alike the series is used");
+
+        // fewer than 75 % alike: nothing is decided for the series
+        series = Series();
+        var all = series.Files.SelectMany(f => SpeechTargets.ForFiles([(series, f)]).Targets).ToList();
+        for (var i = 0; i < all.Count; i++)
+        {
+            Hear(all[i], i < 5 ? "cs" : "en");
+        }
+
+        SpeechTargets.Settle([series], IsSeries, AutomaticDecisions.Balanced);
+        Assert.True(!series.Suggestions.ContainsKey(key), "5 of 8");
+        Assert.True(BatchPlanner.Evidence(series.Files[0].Tracks[1], key, series, "S01E01.mkv") is { IsUsable: true }, "each sure episode on its own");
+
+        // careful: the series' language is only suggested
+        series = Series();
+        foreach (var target in SpeechTargets.ForGroups([series], IsSeries).Targets)
+        {
+            SpeechTargets.Keep(target, SpeechTargets.Heard(Said("cs"), AutomaticDecisions.Careful)!);
+        }
+
+        Assert.Equal(0, SpeechTargets.ToFollow([series], IsSeries, AutomaticDecisions.Careful).Count, "alike, careful");
+        SpeechTargets.Settle([series], IsSeries, AutomaticDecisions.Careful);
+        Assert.True(series.Suggestions[key] is { IsUsable: false } suggested && suggested.Language.Primary == "cs", "a suggestion");
+    }
+
+    [Test]
+    public void FullDecisionsUseTheMostProbable()
+    {
+        var group = new BatchGroup("F", 0);
+        group.Files.Add(new MediaFile
+        {
+            Path = "f.mkv", ContainerType = "Matroska",
+            Tracks = [new MediaTrack { Id = 0, Number = 1, Type = TrackType.Video, CodecId = "V_MPEG4/ISO/AVC", Language = LanguageTag.Undetermined },
+                      new MediaTrack { Id = 1, Number = 2, Type = TrackType.Audio, CodecId = "A_AC3", Language = LanguageTag.Undetermined }],
+        });
+        group.Suggestions[new SlotKey(TrackType.Audio, 0)] = new LanguageEvidence(LanguageTag.FromCode("en"), Confidence.Medium, EvidenceSource.Speech);
+        string Written(AutomaticDecisions automatic) =>
+            AudioOf(BatchPlanner.Plan(new BatchAnalysis("/", false, [group], [], []), BatchTemplate.RulesOnly, RuleProfile.Default with { Automatic = automatic })[0]);
+        Assert.Equal("und", Written(AutomaticDecisions.Balanced), "balanced: the most probable waits for Prijímam");
+        Assert.Equal("en", Written(AutomaticDecisions.Full), "full: used by itself");
+    }
+
+    private static string AudioOf(BatchItem item) => item.Target.Tracks.Single(t => t.Type == TrackType.Audio).Language.Primary;
 
     private static string NewFolder() => Directory.CreateTempSubdirectory("universum-tools-test-").FullName;
 

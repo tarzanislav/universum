@@ -413,6 +413,38 @@ public sealed class LibraryJob(LibraryLayout layout)
     }
 
     /// <summary>
+    /// "Prijímam" (owner, 9. 12. 2026 – the most probable is taken for everything still open): the kind of every file –
+    /// also of one outside MOVIES and TVSHOWS, by the kind guessed (this changes the rule of 29. 10. 2026 "nothing is
+    /// guessed"); the suggested series and titles, also those HISTRA did not confirm; the suggested episode numbers, also
+    /// as the answer to Season 00 or a regular season. What the user chose stays. How many files got something.
+    /// </summary>
+    public int AcceptMostProbable(IReadOnlyCollection<string> paths)
+    {
+        var before = paths.Count(Decided);
+        foreach (var path in paths.Where(Unsorted.Contains).ToList())
+        {
+            SetKindOf([path], KindFor(path));
+            Unsorted.Remove(path);
+        }
+
+        AcceptAll(paths);
+        foreach (var path in paths.Where(p => KindFor(p) == MediaKind.Series && SeasonQuestions.Contains(p) && !Episodes.ContainsKey(p)))
+        {
+            if (EpisodeSuggestions.TryGetValue(path, out var number))
+            {
+                Episodes[path] = number;
+            }
+        }
+
+        return paths.Count(Decided) - before;
+
+        // the file's kind, title and (of an episode) number are decided
+        bool Decided(string path) =>
+            KindConfirmedFor(path) && !Unsorted.Contains(path) && TitleFor(path) is not null &&
+            (KindFor(path) != MediaKind.Series || Episodes.ContainsKey(path) || EpisodeFor(path) is (not null, false));
+    }
+
+    /// <summary>
     /// "Prijať všetko v skupine" (owner, 29. 10. 2026): the files' kind, title (also one HISTRA did not confirm) and
     /// episode number as suggested – except the questions Season 00 or a regular season.
     /// </summary>

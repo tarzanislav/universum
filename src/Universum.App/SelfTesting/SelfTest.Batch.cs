@@ -72,7 +72,9 @@ internal static partial class SelfTest
             Directory.CreateDirectory(speech);
             File.Copy(Path.Combine(media, "speech-und.mkv"), Path.Combine(speech, "Zlatý kapor 2021 WEB-DL CZ 1080p.mkv"), overwrite: true);
             batch.Folder = speech;
-            // owner, 7. 11. 2026: heard right after Analyzovať – no button needed (Rozpoznať jazyk audiostôp stays)
+            // owner, 7. 11. 2026: heard right after Analyzovať – no button needed (Rozpoznať jazyk audiostôp stays); the speech
+            // checked here as suggestions (careful decisions – the sure speech used by itself is checked by the core tests)
+            services.Settings.AutomaticDecisions = Core.Rules.AutomaticDecisions.Careful;
             batch.DetectAudioAfterAnalysis = true;
             var watch = System.Diagnostics.Stopwatch.StartNew();
             await batch.AnalyzeAsync();
@@ -172,6 +174,7 @@ internal static partial class SelfTest
             Check(batch.FileRows.All(f => f.AudioSlots[1].ChosenLanguage == Languages.English),
                 "batch: Potvrdiť návrhy takes each film's own suggestion (English) – " + batch.RunState);
             await Screenshot(window, "batch-speech-files.png");
+            services.Settings.AutomaticDecisions = Core.Rules.AutomaticDecisions.Balanced;
 
             // owner, 28. 10.: the name of a file may be wrong – what is not the found title's name waits, and any title
             // found can be chosen at the file (checked in HISTRA)

@@ -171,7 +171,7 @@ public sealed partial class BatchPageViewModel : ObservableObject
         FilmTmdb = new TmdbPicker(services, () => MediaKind.Movie,
             () => FilmTitle.Length > 0 ? FilmTitle : FilmFiles.Select(p => _library?.SuggestedTitleFor(p)?.FolderName).FirstOrDefault(t => t is not null) ?? "",
             film => BackgroundWork.Run(ApplyFilmAsync(FilmFiles, film)));
-        FindMoviesCommand = new AsyncRelayCommand(() => FindMoviesAsync(automatic: false), () => !Busy && _library is { Kind: MediaKind.Movie } or { Mixed: true } && _services.Titles is not null);
+        FindMoviesCommand = new AsyncRelayCommand(() => FindMoviesAsync(automatic: false), () => !Busy && _library is { Kind: MediaKind.Movie or MediaKind.Series } or { Mixed: true } && _services.Titles is not null);
         services.TitlesChanged += () =>
         {
             Tmdb.Refresh();

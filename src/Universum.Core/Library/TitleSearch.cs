@@ -261,6 +261,14 @@ public sealed record TitleResults(IReadOnlyList<TmdbTitle> Titles, string Source
         return exact.Count == 1 ? (exact[0], true) : candidates.FirstOrDefault() is { } likeliest ? (likeliest, false) : null;
     }
 
+    /// <summary>
+    /// The title is surely the one meant (owner, 9. 12. 2026 – used without asking): the only one named exactly so (with
+    /// the year, the search not loosened) and HISTRA does not speak against it.
+    /// </summary>
+    public bool IsSure(TmdbTitle title, string name, int? year) =>
+        Loosened is null && TmdbClient.ExactMatch(Titles, name, year) is { } exact && exact.Kind == title.Kind && exact.Id == title.Id &&
+        !Check(title).NeedsConfirmation();
+
     /// <summary>The title is in HISTRA's own catalog (not only passed on from TMDB).</summary>
     public bool InHistraCatalog(TmdbTitle title) =>
         title.HistraId is not null || HistraTitles?.Any(h => h.Kind == title.Kind && h.Id == title.Id && h.HistraId is not null) == true;

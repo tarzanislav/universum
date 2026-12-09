@@ -303,6 +303,8 @@ public sealed class BatchTests
         items = BatchPlanner.Plan(analysis, BatchTemplate.RulesOnly, library: job);
         Assert.Sequence([ReviewReasonKind.SeasonQuestion], Kinds(question), "asked, not accepted");
         Assert.True(items.Single(i => Paths.Same(i.File.Path, question)).Reasons.Single(r => r.Kind == ReviewReasonKind.SeasonQuestion).Detail?.Contains("Season 00", StringComparison.Ordinal) == true, "the question names both seasons");
+        // owner, 9. 12. 2026: Prijímam answers it by the most probable – the suggestion
+        Assert.True(job.AcceptMostProbable([question]) == 1 && job.EpisodeFor(question) == (new EpisodeNumber(0, 2), false), "Prijímam: the suggestion taken");
         var bonus = P("Specials", "Season 1", "Bonus noc.mkv");
         analysis.Groups[0].Files.Add(new MediaFile { Path = bonus });
         job = LibraryJob.Guess(new LibraryLayout(output), analysis);
@@ -580,11 +582,45 @@ public sealed class BatchTests
         Assert.True(items.All(i => i.Reasons.All(r => r.Kind is not (ReviewReasonKind.OtherSeries or ReviewReasonKind.EpisodeAmongFilms))),
             "the titles do not disturb each other – " + string.Join("; ", items.SelectMany(i => i.Reasons).Select(r => r.Kind).Distinct()));
 
+        // owner, 9. 12. 2026: Prijímam takes the most probable kind of a file outside MOVIES and TVSHOWS too
+        job.AcceptMostProbable([unsorted]);
+        items = BatchPlanner.Plan(split, BatchTemplate.RulesOnly, library: job);
+        Assert.True(!job.Unsorted.Contains(unsorted) && job.KindConfirmedFor(unsorted) &&
+                    Reasons(unsorted).All(r => r is not (ReviewReasonKind.NotSorted or ReviewReasonKind.KindNotConfirmed)),
+            "sorted by the most probable kind – " + string.Join(", ", Reasons(unsorted)));
+
         // without MOVIES and TVSHOWS the folder is one title, as before
         var classic = Synthetic(root, P("Season 1", "a.mkv"), P("Season 2", "b.mkv"));
         Assert.True(!LibraryJob.Guess(new LibraryLayout(output), classic).Mixed, "season folders: one series");
         Assert.True(!LibraryJob.Guess(new LibraryLayout(output), Synthetic(Path.Combine(root, "tvshows", "Krížová cesta"), cross)).Mixed,
             "a series folder below TVSHOWS analysed on its own: one series");
+    }
+
+    [Test]
+    public void PrijimamTakesTheMostProbable()
+    {
+        static MediaTrack Video(int id, string size) => new() { Id = id, Number = id + 1, Type = TrackType.Video, CodecId = "V_MPEG4/ISO/AVC", PixelDimensions = size, Language = LanguageTag.Undetermined };
+        static MediaTrack Audio(int id) => new() { Id = id, Number = id + 1, Type = TrackType.Audio, CodecId = "A_AC3", Language = LanguageTag.Undetermined };
+        var doubtful = new BatchGroup("A", 0);
+        doubtful.Files.Add(new MediaFile { Path = "a.mkv", ContainerType = "Matroska", Tracks = [Video(0, "1920x1080"), Audio(1)] });
+        doubtful.Suggestions[new SlotKey(TrackType.Audio, 0)] =
+            new LanguageEvidence(LanguageTag.FromCode("cs"), Confidence.Medium, EvidenceSource.Speech) { Detail = "čeština alebo slovenčina – overte", NeedsOwnConfirmation = true };
+        var twoFilms = new BatchGroup("B", 1);
+        twoFilms.Files.Add(new MediaFile { Path = "b.mkv", ContainerType = "Matroska", Tracks = [Video(0, "720x576"), Video(1, "1920x1080"), Audio(2) with { Language = LanguageTag.FromCode("cs") }] });
+        var silent = new BatchGroup("C", 2);
+        silent.Files.Add(new MediaFile { Path = "c.mkv", ContainerType = "Matroska", Tracks = [Video(0, "1920x1080")] });
+        var analysis = new BatchAnalysis("/", false, [doubtful, twoFilms, silent], [], []);
+
+        var items = BatchPlanner.Plan(analysis, BatchTemplate.RulesOnly);
+        Assert.Equal("UndeterminedLanguage|MultipleVideoTracks|NoAudio", string.Join("|", items.Select(i => string.Join("+", i.Reasons.Select(r => r.Kind)))), "all three wait");
+        Assert.Equal(0, BatchPlanner.AcceptLanguageSuggestions(doubtful), "Prijať návrhy leaves a doubtful one");
+
+        Assert.Equal(3, BatchPlanner.AcceptMostProbable(items), "a language, a picture, a file without sound");
+        items = BatchPlanner.Plan(analysis, BatchTemplate.RulesOnly);
+        Assert.True(items.All(i => i.Reasons.Count == 0), "nothing waits: " + string.Join("; ", items.SelectMany(i => i.Reasons).Select(r => r.Kind)));
+        Assert.Equal("cs", items[0].Target.Tracks.Single(t => t.Type == TrackType.Audio).Language.Primary, "the doubtful suggestion taken");
+        Assert.True(items[1].Target.Tracks.Single(t => t.Type == TrackType.Video).TrackId == 1, "the larger picture stays");
+        Assert.True(items[2].Status != BatchStatus.NeedsReview, "a file without sound is processed as it is");
     }
 
     [Test]

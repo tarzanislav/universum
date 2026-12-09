@@ -164,7 +164,7 @@ public sealed partial class BatchPageViewModel
         /// <summary>The files selected in the list, each on its own.</summary>
         Selected,
 
-        /// <summary>The selected group: its films one by one, a series through one episode.</summary>
+        /// <summary>The selected group: its films one by one, a series through a sample of its episodes.</summary>
         Group,
 
         /// <summary>Every group of the folder, the same way.</summary>
@@ -181,12 +181,14 @@ public sealed partial class BatchPageViewModel
             return;
         }
 
-        var series = _library?.Kind == MediaKind.Series;
+        // owner, 9. 12. 2026: a series is heard through a sample of its episodes and decides together; films each on its own
+        bool IsSeries(BatchGroup group) => _library?.KindFor(group.Representative.Path) == MediaKind.Series;
+        var heardAs = _services.Profile.Automatic;
         var (heardTargets, known) = scope switch
         {
             SpeechScope.Selected => SpeechTargets.ForFiles(_selectedFiles.Select(f => (f.Item.Group, f.Item.File))),
-            SpeechScope.Group when ShownGroups.Count > 0 => SpeechTargets.ForGroups(ShownGroups, series),
-            SpeechScope.All => SpeechTargets.ForGroups(only ?? _analysis.Groups, series),
+            SpeechScope.Group when ShownGroups.Count > 0 => SpeechTargets.ForGroups(ShownGroups, IsSeries),
+            SpeechScope.All => SpeechTargets.ForGroups(only ?? _analysis.Groups, IsSeries),
             _ => (Array.Empty<SpeechTarget>(), 0),
         };
 
@@ -199,7 +201,7 @@ public sealed partial class BatchPageViewModel
         };
         var checks = scope == SpeechScope.Selected
             ? SpeechTargets.ChecksOf(_selectedFiles.Select(f => (f.Item.Group, f.Item.File)))
-            : SpeechTargets.Checks(checkedGroups, series);
+            : SpeechTargets.Checks(checkedGroups, IsSeries);
         var targets = heardTargets.Concat(checks).ToList();
         if (automatic && targets.Count == 0)
         {
@@ -240,13 +242,10 @@ public sealed partial class BatchPageViewModel
                             Texts.Language(target.Track.Language), Texts.Language(heardLanguage)));
                     }
                 }
-                else if (result.Language is { } code)
+                else if (SpeechTargets.Heard(result, heardAs) is { } evidence)
                 {
-                    SpeechTargets.Keep(target, new LanguageEvidence(LanguageTag.FromCode(code), Confidence.Medium, EvidenceSource.Speech)
-                    {
-                        Detail = result.Doubt,
-                        NeedsOwnConfirmation = result.NeedsOwnConfirmation,
-                    });
+                    // owner, 9. 12. 2026: speech heard surely is used by itself (A); the rest is the most probable (⚠)
+                    SpeechTargets.Keep(target, evidence);
                     recognised++;
                 }
                 else
@@ -290,8 +289,9 @@ public sealed partial class BatchPageViewModel
                 await SpokenLanguage.DetectManyAsync(tools, _services.Runner, tracks, (track, result) => heard[track] = result, gauge, cancellation.Token);
                 Apply();
 
-                // a sampled episode said another language than the written one: the other episodes of its group are checked
-                if (SpeechTargets.ChecksToFollow(checkedGroups) is { Count: > 0 } follow)
+                // a sampled episode said another language than the written one, or the sample did not agree surely: the other
+                // episodes of its group are heard too; then the series decides together
+                if (SpeechTargets.ChecksToFollow(checkedGroups).Concat(SpeechTargets.ToFollow(checkedGroups, IsSeries, heardAs)).ToList() is { Count: > 0 } follow)
                 {
                     var first = targets.Count;
                     targets.AddRange(follow);
@@ -300,6 +300,9 @@ public sealed partial class BatchPageViewModel
                         new Progress<(int Track, SpeechProgress Step)>(p => ((IProgress<(int, SpeechProgress)>)gauge).Report((first + p.Track, p.Step))), cancellation.Token);
                     Apply();
                 }
+
+                // the chosen files only: their series decide by what was heard so far
+                SpeechTargets.Settle(scope == SpeechScope.Selected ? [.. _selectedFiles.Select(f => f.Item.Group).Distinct()] : checkedGroups, IsSeries, heardAs);
             }
 
             Replan();

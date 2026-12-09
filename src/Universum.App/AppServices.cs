@@ -131,7 +131,9 @@ public sealed partial class AppServices
         get
         {
             var profile = Settings.Profile ?? RuleProfile.Default;
-            return profile.KeepMp4 == Settings.KeepMp4 ? profile : profile with { KeepMp4 = Settings.KeepMp4 };
+            return profile.KeepMp4 == Settings.KeepMp4 && profile.Automatic == Settings.AutomaticDecisions
+                ? profile
+                : profile with { KeepMp4 = Settings.KeepMp4, Automatic = Settings.AutomaticDecisions };
         }
     }
 

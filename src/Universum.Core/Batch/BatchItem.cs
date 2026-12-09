@@ -74,7 +74,7 @@ public sealed record ReviewReason(ReviewReasonKind Kind, SlotKey? Slot = null, T
 {
     /// <summary>The user may process the file anyway (then a second version gets a number, K1).</summary>
     public bool CanBeOverridden => Kind is ReviewReasonKind.MissingRequiredSlot or ReviewReasonKind.DuplicateEpisode or ReviewReasonKind.UnknownEpisode or
-        ReviewReasonKind.OtherSeries or ReviewReasonKind.ExtraFile or ReviewReasonKind.EpisodeAmongFilms;
+        ReviewReasonKind.OtherSeries or ReviewReasonKind.ExtraFile or ReviewReasonKind.EpisodeAmongFilms or ReviewReasonKind.NoAudio;
 }
 
 /// <summary>One file of a batch with everything decided for it: the simulation result.</summary>

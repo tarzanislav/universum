@@ -12,6 +12,22 @@ public sealed class TitleMatchTests
     private static TmdbTitle Film(int id, string name, int? year) => new(MediaKind.Movie, id, name, name, "sk", year, []);
 
     [Test]
+    public void ASeriesNamedExactlyIsSure()
+    {
+        static TmdbTitle Show(int id, string name, int? year) => new(MediaKind.Series, id, name, name, "sk", year, []);
+
+        // owner, 9. 12. 2026: the series of a folder is used without asking when it is the only one named so
+        var one = new TitleResults([Show(1, "Vymyslený seriál", 2024), Show(2, "Vymyslený seriál: Návrat", 2026)], "TMDB");
+        Assert.True(one.IsSure(one.Titles[0], "Vymyslený seriál", 2024), "the only one of the name and year");
+        Assert.True(!one.IsSure(one.Titles[1], "Vymyslený seriál", 2024), "not the one named so");
+        var two = new TitleResults([Show(3, "Vymyslený seriál", 2024), Show(4, "Vymyslený seriál", 2024)], "TMDB");
+        Assert.True(!two.IsSure(two.Titles[0], "Vymyslený seriál", 2024), "two of the same name and year");
+        Assert.True(!(one with { Loosened = "bez roka 2023" }).IsSure(one.Titles[0], "Vymyslený seriál", 2023), "the search loosened");
+        Assert.True(!(one with { HistraTitles = [Show(9, "Vymyslený seriál", 2024)] }).IsSure(one.Titles[0], "Vymyslený seriál", 2024), "HISTRA knows another");
+        Assert.True((one with { HistraTitles = [Show(1, "Vymyslený seriál", 2024)] }).IsSure(one.Titles[0], "Vymyslený seriál", 2024), "HISTRA confirms");
+    }
+
+    [Test]
     public void TheFilmOfAFileAndWhatSpeaksAgainstIt()
     {
         var exact = new TitleResults([Film(1, "Vymyslený film", 2020), Film(2, "Iný vymyslený film", 2020)], "TMDB").Match("Vymyslený film", 2020);

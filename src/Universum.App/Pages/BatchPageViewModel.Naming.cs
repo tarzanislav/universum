@@ -649,6 +649,11 @@ public sealed partial class BatchPageViewModel
         return (named, Loc.F("TMDB nemá anglický názov – použitý je „{0}“ s TMDB ID {1}; ak treba, opravte názov (ID ostane).", named.Name, title.Id));
     }
 
+    // owner, 9. 12. 2026: a series is sure when it is the only one of that name (and year, unless the search had to loosen
+    // it) and HISTRA does not speak against it – and the decisions are not careful
+    private static bool SeriesIsSure(TitleResults results, string name, int? year, TmdbTitle show, AutomaticDecisions automatic) =>
+        automatic != AutomaticDecisions.Careful && results.IsSure(show, name, year);
+
     private void ChooseTmdbSeries(TmdbTitle title)
     {
         if (_library is null)
@@ -768,7 +773,13 @@ public sealed partial class BatchPageViewModel
         var questions = pending.Select(p => (p.Guess.Name.ToLowerInvariant(), p.Guess.Year)).Distinct().Count();
         bool Unnamed(TitleUnit u) => u is { Kind: MediaKind.Series, Sorted: true, Name: not null } && !u.Files.All(_library.SeriesOfFile.ContainsKey) &&
                                      (onlyFiles is null || u.Files.Any(onlyFiles.Contains));
-        if (automatic && pending.Count == 0 && !(_library.Units?.Any(Unnamed) ?? false))
+        // owner, 9. 12. 2026: the series of a folder is looked up by itself too (before, only by hand through TMDB)
+        var seriesGuess = _library is { Mixed: false, Kind: MediaKind.Series, Series: null, SeriesUnverified: false, SeriesSuggestion: { TmdbId: null } }
+                          && onlyFiles is null && _library.SeriesNameGuess is { } named
+            ? named
+            : null;
+        var automaticDecisions = _services.Profile.Automatic;
+        if (automatic && pending.Count == 0 && seriesGuess is null && !(_library.Units?.Any(Unnamed) ?? false))
         {
             // after the analysis: nothing to look up, the summary of the analysis stays
             return;
@@ -867,13 +878,59 @@ public sealed partial class BatchPageViewModel
                 if ((results.Best(unit.Name.Name, results.Loosened is null ? unit.Name.Year : null) ?? results.OnlyOne(unit.Name.Year)) is { } show &&
                     TitleGuess.Typed(MediaKind.Series, TmdbPicker.TitleText(show).Text) is { } info)
                 {
+                    // owner, 9. 12. 2026: the series named exactly (and confirmed) is used by itself; the rest is suggested
+                    var sure = SeriesIsSure(results, unit.Name.Name, unit.Name.Year, show, automaticDecisions);
                     foreach (var file in unit.Files)
                     {
-                        _library.SeriesSuggestionOfFile[file] = info;
+                        if (sure)
+                        {
+                            _library.SeriesOfFile[file] = info;
+                        }
+                        else
+                        {
+                            _library.SeriesSuggestionOfFile[file] = info;
+                        }
                     }
 
                     seriesFound++;
                 }
+            }
+
+            // the series of a folder (owner, 9. 12. 2026): named exactly and confirmed – used by itself; else the likeliest
+            // waits for "Prijímam" (⚠); nothing found – the name from the folder stays suggested
+            if (seriesGuess is { } guess && _library is { Series: null } library)
+            {
+                seriesAsked++;
+                RunState = Loc.F("{0}: seriál {1}…", service, guess.Name);
+                var results = await titles.SearchTolerantAsync(MediaKind.Series, guess.Name, guess.Year, _tmdbCancellation.Token);
+                var (show, doubts) = results.Match(guess.Name, guess.Year);
+                if (show is not null && LibraryTitle(show, null).Title is { } info)
+                {
+                    seriesFound++;
+                    if (doubts.Count == 0 && SeriesIsSure(results, guess.Name, guess.Year, show, automaticDecisions))
+                    {
+                        library.Series = info;
+                        library.SeriesUnverified = false;
+                    }
+                    else
+                    {
+                        library.SeriesSuggestion = info;
+                        library.SeriesUnverified = true;
+                        _seriesNote = (doubts.Count > 0 ? string.Join("; ", doubts) + " – " : "") + TmdbPicker.Describe(results, show);
+                    }
+
+                    OnPropertyChanged(nameof(SeriesTitle));
+                    OnPropertyChanged(nameof(SeriesSuggestion));
+                    OnLibraryChanged();
+                }
+            }
+
+            if (pending.Count == 0 && seriesGuess is not null)
+            {
+                RunState = seriesFound == 0 ? Loc.F("{0}: seriál sa nenašiel – ostáva názov z priečinka (návrh).", service)
+                    : _library.Series is { } named ? Loc.F("{0}: seriál {1} – isté (presný názov, HISTRA nenamieta).", service, named.FolderName)
+                    : Loc.F("{0}: seriál {1} – najpravdepodobnejší (⚠ {2}).", service, _library.SeriesSuggestion?.FolderName, _seriesNote);
+                return;
             }
 
             RunState = (seriesAsked > 0 ? Loc.F("Seriály: nájdené {0} z {1} – návrh potvrďte pri skupine (Potvrdiť seriál) alebo dajte Prijať návrhy. ", seriesFound, seriesAsked) : "") +

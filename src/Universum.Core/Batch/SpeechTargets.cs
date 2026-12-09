@@ -1,4 +1,5 @@
 using Universum.Core.Media;
+using Universum.Core.Text;
 
 namespace Universum.Core.Batch;
 
@@ -15,14 +16,105 @@ public sealed record SpeechTarget(BatchGroup Group, MediaFile File, SlotKey Key,
 /// </remarks>
 public static class SpeechTargets
 {
-    /// <summary>Whole groups: films file by file, a series (or a group of one file) through its first file.</summary>
-    public static (IReadOnlyList<SpeechTarget> Targets, int Known) ForGroups(IEnumerable<BatchGroup> groups, bool series)
+    /// <summary>Whole groups: films file by file, a series through a sample of its files, a group of one file for the group.</summary>
+    public static (IReadOnlyList<SpeechTarget> Targets, int Known) ForGroups(IEnumerable<BatchGroup> groups, bool series) => ForGroups(groups, _ => series);
+
+    /// <summary>
+    /// Whole groups: films file by file; a series (owner, 9. 12. 2026) through its first, middle and last file – each
+    /// heard on its own, the rest follows when they do not agree surely (<see cref="ToFollow"/>), and the speech of the
+    /// series decides together (<see cref="Settle"/>); a group of one file for the group.
+    /// </summary>
+    public static (IReadOnlyList<SpeechTarget> Targets, int Known) ForGroups(IEnumerable<BatchGroup> groups, Func<BatchGroup, bool> series)
     {
-        var candidates = groups.SelectMany(group => series || group.Files.Count == 1
+        var candidates = groups.SelectMany(group => group.Files.Count == 1
             ? Tracks(group, group.Representative, forGroup: true)
-            : group.Files.SelectMany(file => Tracks(group, file, forGroup: false)));
+            : (series(group) ? Sample(group.Files) : group.Files).SelectMany(file => Tracks(group, file, forGroup: false)));
         return Split(candidates);
     }
+
+    /// <summary>
+    /// The language heard as evidence: surely heard (two or more pieces, all alike, no doubt) is used by itself (high)
+    /// unless the decisions are careful; else a suggestion (the most probable). Null when nothing was heard.
+    /// </summary>
+    public static LanguageEvidence? Heard(Speech.SpokenLanguageResult result, Rules.AutomaticDecisions automatic) =>
+        result.Language is not { } code
+            ? null
+            : new LanguageEvidence(LanguageTag.FromCode(code), IsSure(result) && automatic != Rules.AutomaticDecisions.Careful ? Confidence.High : Confidence.Medium, EvidenceSource.Speech)
+            {
+                Detail = result.Doubt,
+                NeedsOwnConfirmation = result.NeedsOwnConfirmation,
+            };
+
+    /// <summary>The speech was heard surely: two or more pieces, all alike, no doubt.</summary>
+    public static bool IsSure(Speech.SpokenLanguageResult result) =>
+        result is { Language: not null, Doubt: null } && result.Pieces.Count(p => p.Language is not null && p.Probability >= Speech.SpokenLanguage.MinimumProbability) >= 2;
+
+    /// <summary>
+    /// The other files of a series to be heard after its sample: when the sampled files did not all say the same language
+    /// surely (owner, 9. 12. 2026 – then each episode is heard and the series decides together).
+    /// </summary>
+    public static IReadOnlyList<SpeechTarget> ToFollow(IEnumerable<BatchGroup> groups, Func<BatchGroup, bool> series,
+                                                       Rules.AutomaticDecisions automatic = Rules.AutomaticDecisions.Balanced) =>
+        [.. groups.Where(g => g.Files.Count > 3 && series(g)).SelectMany(group =>
+            SlotKey.Of(group.Representative).Where(x => x.Key.Type == TrackType.Audio).Select(x => x.Key)
+                .Where(key => Heard(group, key) is { Count: > 0 } heard &&
+                              (heard.Select(h => h.Language.Primary).Distinct().Count() > 1 ||
+                               (automatic != Rules.AutomaticDecisions.Careful && !heard.All(h => h.IsUsable))))
+                .SelectMany(key => group.Files.SelectMany(file => Tracks(group, file, forGroup: false).Where(t => t.Key == key))))
+            .Where(t => !IsKnown(t))];
+
+    /// <summary>The share of the episodes of a series that decides its language together (owner, 9. 12. 2026).</summary>
+    public const double SeriesAgreement = 0.75;
+
+    /// <summary>
+    /// The speech of a series decides together (owner, 9. 12. 2026): when at least three of its heard episodes and 75 %
+    /// of them say the same language, it is the series' language – used by itself for the episodes not heard and for the
+    /// episodes heard unsurely; an episode heard surely in another language becomes the most probable (⚠, nothing
+    /// is overwritten). With careful decisions (or fewer than three alike) the series' language is only suggested.
+    /// </summary>
+    public static void Settle(IEnumerable<BatchGroup> groups, Func<BatchGroup, bool> series, Rules.AutomaticDecisions automatic)
+    {
+        foreach (var group in groups.Where(g => g.Files.Count >= 3 && series(g)))
+        {
+            foreach (var key in SlotKey.Of(group.Representative).Where(x => x.Key.Type == TrackType.Audio).Select(x => x.Key))
+            {
+                var heard = Heard(group, key);
+                if (heard.GroupBy(h => h.Language.Primary).OrderByDescending(g => g.Count()).FirstOrDefault() is not { } most ||
+                    most.Count() < SeriesAgreement * heard.Count)
+                {
+                    continue;
+                }
+
+                var language = most.First().Language;
+                var detail = CoreText.F("reč seriálu: {0} z {1} epizód", most.Count(), heard.Count);
+                if (automatic == Rules.AutomaticDecisions.Careful || most.Count() < 3)
+                {
+                    // only a suggestion for the episodes not heard (as one episode spoke for its series before)
+                    group.Suggestions[key] = new LanguageEvidence(language, Confidence.Medium, EvidenceSource.Speech) { Detail = detail };
+                    continue;
+                }
+
+                group.Suggestions[key] = new LanguageEvidence(language, Confidence.High, EvidenceSource.Speech) { Detail = detail };
+                foreach (var file in group.Files)
+                {
+                    if (group.FileSuggestion(file.Path, key) is not { Source: EvidenceSource.Speech } own)
+                    {
+                        continue;
+                    }
+
+                    group.SuggestForFile(file.Path, key, own.Language.Primary == language.Primary
+                        ? own with { Confidence = Confidence.High, NeedsOwnConfirmation = false, Detail = detail }
+                        : own.IsUsable
+                            ? own with { Confidence = Confidence.Medium, Detail = CoreText.F("iné ako zvyšok seriálu ({0})", detail) }
+                            : new LanguageEvidence(language, Confidence.High, EvidenceSource.Speech) { Detail = detail });
+                }
+            }
+        }
+    }
+
+    // what the speech said of a track in the files of a group (each file's own)
+    private static List<LanguageEvidence> Heard(BatchGroup group, SlotKey key) =>
+        [.. group.Files.Select(f => group.FileSuggestion(f.Path, key)).OfType<LanguageEvidence>().Where(e => e.Source == EvidenceSource.Speech)];
 
     /// <summary>The files the user selected, each on its own.</summary>
     public static (IReadOnlyList<SpeechTarget> Targets, int Known) ForFiles(IEnumerable<(BatchGroup Group, MediaFile File)> files) =>
@@ -57,8 +149,11 @@ public static class SpeechTargets
     /// written as "eng"): each film on its own; a series (or a group of one file) through a sample – its first, middle
     /// and last file; a track the user decided, or one checked already, is left out.
     /// </summary>
-    public static IReadOnlyList<SpeechTarget> Checks(IEnumerable<BatchGroup> groups, bool series) =>
-        [.. groups.SelectMany(group => (series || group.Files.Count == 1 ? Sample(group.Files) : group.Files).SelectMany(file => Written(group, file)))];
+    public static IReadOnlyList<SpeechTarget> Checks(IEnumerable<BatchGroup> groups, bool series) => Checks(groups, _ => series);
+
+    /// <summary>The written languages to check, a series (by <paramref name="series"/>) through its sample.</summary>
+    public static IReadOnlyList<SpeechTarget> Checks(IEnumerable<BatchGroup> groups, Func<BatchGroup, bool> series) =>
+        [.. groups.SelectMany(group => (series(group) || group.Files.Count == 1 ? Sample(group.Files) : group.Files).SelectMany(file => Written(group, file)))];
 
     /// <summary>The written languages of the files the user selected, each checked on its own.</summary>
     public static IReadOnlyList<SpeechTarget> ChecksOf(IEnumerable<(BatchGroup Group, MediaFile File)> files) =>
@@ -78,9 +173,7 @@ public static class SpeechTargets
     /// </summary>
     public static LanguageTag? KeepCheck(SpeechTarget target, Speech.SpokenLanguageResult result)
     {
-        var sure = result is { Language: { } code, Doubt: null } && result.Pieces.Count(p => p.Language is not null && p.Probability >= Speech.SpokenLanguage.MinimumProbability) >= 2
-            ? LanguageTag.FromCode(code)
-            : (LanguageTag?)null;
+        var sure = IsSure(result) ? LanguageTag.FromCode(result.Language!) : (LanguageTag?)null;
         if (sure is { IsCzechOrSlovak: true } && target.Track.Language.IsCzechOrSlovak)
         {
             sure = target.Track.Language;

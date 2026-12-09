@@ -70,6 +70,12 @@ public sealed record RuleProfile
     /// </summary>
     public bool KeepMp4 { get; init; }
 
+    /// <summary>
+    /// How much UNIVERSUM decides by itself (owner, 9. 12. 2026): Balanced – what it knows surely (the speech heard surely,
+    /// the speech of a series); Full – also the most probable; Careful – everything is a suggestion, as before.
+    /// </summary>
+    public AutomaticDecisions Automatic { get; init; } = AutomaticDecisions.Balanced;
+
     /// <summary>Naming of results in the library (size classes, subtitles word).</summary>
     public LibraryProfile Library { get; init; } = new();
 
@@ -114,4 +120,17 @@ public sealed record RuleProfile
 
         return int.MaxValue;
     }
+}
+
+/// <summary>How much UNIVERSUM decides by itself (owner, 9. 12. 2026).</summary>
+public enum AutomaticDecisions
+{
+    /// <summary>Everything found is only a suggestion (as before 9. 12. 2026).</summary>
+    Careful,
+
+    /// <summary>What is sure is used by itself; the most probable waits for „Prijímam“ (the default).</summary>
+    Balanced,
+
+    /// <summary>The most probable is used by itself too (marked ⚠).</summary>
+    Full,
 }

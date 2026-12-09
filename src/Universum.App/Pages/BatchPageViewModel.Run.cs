@@ -119,6 +119,9 @@ public sealed partial class BatchPageViewModel
         }
 
         RememberSeries(_items.Where(i => i.NeedsWork));
+        // owner, 9. 12. 2026: Overiť výsledok – what is most probable (used by itself with Plné) is listed after the run
+        RememberProbable();
+        ForgetWhatToVerify();
 
         Busy = true;
         _running = true;
@@ -212,6 +215,7 @@ public sealed partial class BatchPageViewModel
                 (copiedWhole > 0 ? Loc.F(" · {0} superrýchle nešlo – skopírované celé (dôvod vo Výstupe úloh)", copiedWhole) : "") +
                 (originals == OriginalsMode.DeleteManually && PendingOriginals().Count > 0 ? Loc.T(" · originály zmažete tlačidlom Zmazať originály") : "") +
                 Loc.F(" · trvanie {0} · úloha {1} vo Fronte úloh", time, job.Id));
+            ShowWhatToVerify();
         }
         finally
         {

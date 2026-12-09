@@ -293,6 +293,7 @@ public sealed partial class BatchPageViewModel : ObservableObject
         Groups.Clear();
         Simulation = "";
         RefreshOverview();
+        ForgetWhatToVerify();
         SummaryIsWarning = false;
         Summary = Loc.T("Fronta je prázdna – vyberte priečinok a dajte Analyzovať, alebo pošlite epizódy z Noviniek.");
         OnPropertyChanged(nameof(SeriesTitle));

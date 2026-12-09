@@ -514,11 +514,28 @@ public sealed class SlotRow : ObservableObject
     /// are summed up (owner, 29. 10. 2026: "návrhy pri súboroch: angličtina 20×, čeština 2×") – each file has its own.
     /// </summary>
     public string Evidence => IsVideo ? VideoNote
+        // owner, 9. 12. 2026: one language per track – the files decided each on its own (speech, the series) are summed up
+        : NeedsLanguage && _evidence is null or { IsUsable: false } && InFiles() is { Length: > 0 } decided
+        ? Loc.F("v súboroch: {0}", decided)
         : _evidence is null && FileSuggestions is { Length: > 0 } files
         ? Loc.F("návrhy pri súboroch: {0} – potvrďte ich tlačidlom Potvrdiť návrhy (alebo vyberte jazyk pre celú skupinu)", files)
         : !NeedsLanguage && _evidence is { Source: EvidenceSource.GroupDecision }
             ? Loc.F("vaša voľba (v súbore: {0})", Texts.Language(Track.Language))
             : Texts.Evidence(_evidence);
+
+    // what each file of the group (and of the variants) gets for this track: "čeština 15/16 · angličtina 1/16 ⚠" (⚠ the
+    // most probable); empty when no file has a language of its own used without asking
+    private string InFiles()
+    {
+        var files = Places.SelectMany(p => p.Group.Files.Select(file => (p.Group, p.Key, File: file))).ToList();
+        var said = files
+            .Select(x => SlotKey.Of(x.File).Where(s => s.Key == x.Key).Select(s => BatchPlanner.Evidence(s.Track, x.Key, x.Group, x.File.Path)).FirstOrDefault())
+            .OfType<LanguageEvidence>().Where(e => !e.Language.IsUndetermined && e.Source != EvidenceSource.GroupDecision).ToList();
+        return said.Count == 0 || said.All(e => e.Source is EvidenceSource.File or EvidenceSource.TrackName) || said.All(e => !e.IsUsable)
+            ? ""
+            : string.Join(" · ", said.GroupBy(e => e.Language.Primary).OrderByDescending(g => g.Count())
+                .Select(g => $"{Texts.Language(g.First().Language)} {g.Count()}/{files.Count}" + (g.Any(e => !e.IsUsable) ? " ⚠" : "")));
+    }
 
     // the files' own suggestions for this track, by language: "angličtina 20×, čeština 2×"
     private string FileSuggestions => string.Join(", ", Places.SelectMany(p => p.Group.FileSuggestions.Values

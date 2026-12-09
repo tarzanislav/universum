@@ -3552,6 +3552,8 @@ internal static class Translations
         ["{0} nevrátilo text."] = "{0} nevrátilo text.",
         ["{0} nie je na TMDB – je v TMDB poster → Len na ČSFD (plagát cez AI z obsahu ČSFD)."] = "{0} není na TMDB – je v TMDB poster → Jen na ČSFD (plakát přes AI z obsahu ČSFD).",
         ["{0} sa vo výstupe ({1}, {2}) nenašiel. Nič sa nezapísalo – vypnite Zlúčiť poster s filmom/seriálom a plagát sa uloží do POSTER."] = "{0} se ve výstupu ({1}, {2}) nenašel. Nic se nezapsalo – vypněte Sloučit poster s filmem/seriálem a plakát se uloží do POSTER.",
+        ["reč len pod hlasnou hudbou"] = "řeč jen pod hlasitou hudbou",
+        ["v úsekoch je len hudba alebo spev, nie reč"] = "v úsecích je jen hudba nebo zpěv, ne řeč",
     };
 
     public static readonly IReadOnlyDictionary<string, string> English = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -7100,5 +7102,7 @@ internal static class Translations
         ["{0} nevrátilo text."] = "{0} returned no text.",
         ["{0} nie je na TMDB – je v TMDB poster → Len na ČSFD (plagát cez AI z obsahu ČSFD)."] = "{0} is not on TMDB – it is in TMDB poster → Only on ČSFD (a poster by AI from the plot on ČSFD).",
         ["{0} sa vo výstupe ({1}, {2}) nenašiel. Nič sa nezapísalo – vypnite Zlúčiť poster s filmom/seriálom a plagát sa uloží do POSTER."] = "{0} was not found in the output ({1}, {2}). Nothing was written – switch off Merge the poster with the film/series and the poster is saved to POSTER.",
+        ["reč len pod hlasnou hudbou"] = "speech only under loud music",
+        ["v úsekoch je len hudba alebo spev, nie reč"] = "the pieces hold only music or singing, not speech",
     };
 }

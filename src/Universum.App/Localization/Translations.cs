@@ -3554,6 +3554,9 @@ internal static class Translations
         ["{0} sa vo výstupe ({1}, {2}) nenašiel. Nič sa nezapísalo – vypnite Zlúčiť poster s filmom/seriálom a plagát sa uloží do POSTER."] = "{0} se ve výstupu ({1}, {2}) nenašel. Nic se nezapsalo – vypněte Sloučit poster s filmem/seriálem a plakát se uloží do POSTER.",
         ["reč len pod hlasnou hudbou"] = "řeč jen pod hlasitou hudbou",
         ["v úsekoch je len hudba alebo spev, nie reč"] = "v úsecích je jen hudba nebo zpěv, ne řeč",
+        ["opravené podľa reči – v súbore bolo {0}"] = "opraveno podle řeči – v souboru bylo {0}",
+        ["Jazyk zapísaný v súbore overený rečou: {0}, opravený: {1}."] = "Jazyk zapsaný v souboru ověřen řečí: {0}, opraven: {1}.",
+        ["{0} – {1}: v súbore {2}, reč {3}"] = "{0} – {1}: v souboru {2}, řeč {3}",
     };
 
     public static readonly IReadOnlyDictionary<string, string> English = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -7104,5 +7107,8 @@ internal static class Translations
         ["{0} sa vo výstupe ({1}, {2}) nenašiel. Nič sa nezapísalo – vypnite Zlúčiť poster s filmom/seriálom a plagát sa uloží do POSTER."] = "{0} was not found in the output ({1}, {2}). Nothing was written – switch off Merge the poster with the film/series and the poster is saved to POSTER.",
         ["reč len pod hlasnou hudbou"] = "speech only under loud music",
         ["v úsekoch je len hudba alebo spev, nie reč"] = "the pieces hold only music or singing, not speech",
+        ["opravené podľa reči – v súbore bolo {0}"] = "corrected by the speech – the file said {0}",
+        ["Jazyk zapísaný v súbore overený rečou: {0}, opravený: {1}."] = "Language written in the file checked by the speech: {0}, corrected: {1}.",
+        ["{0} – {1}: v súbore {2}, reč {3}"] = "{0} – {1}: file {2}, speech {3}",
     };
 }

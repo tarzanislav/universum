@@ -134,6 +134,12 @@ public sealed class SpeechTests
             await SpokenLanguage.DetectAsync(tools, english, "film.mkv", 0, TimeSpan.FromMinutes(100));
             Assert.Equal(0, english.Transcribed.Count, "only Czech or Slovak is transcribed");
 
+            // owner, 9. 12. 2026: a written language is only checked – six places, the two most spoken pieces, no Czech-or-Slovak comparison
+            var checking = new StandIn(tools, _ => 0.3, "cs", 0.9, _ => 0.9);
+            var checkedResults = await SpokenLanguage.DetectManyAsync(tools, checking, [new SpeechTrack("film.mkv", 0, TimeSpan.FromMinutes(100), Checking: true)]);
+            Assert.True(checkedResults[0].Language == "cs" && checking.Heard == 2 && checking.Transcribed.Count == 0 && checking.Cuts.Single().Split(" -y ").Length == 7,
+                $"checked on fewer places: {checking.Heard} heard, {checking.Transcribed.Count} transcribed, {checking.Cuts.Single().Split(" -y ").Length - 1} cut");
+
             var broken = new StandIn(tools, _ => 0.3, null, 0);
             await Assert.ThrowsAsync<SpeechException>(() => SpokenLanguage.DetectAsync(tools, broken, "film.mkv", 0, TimeSpan.FromMinutes(100)));
         }

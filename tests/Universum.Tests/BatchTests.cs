@@ -7,6 +7,7 @@ using Universum.Core.Media;
 using Universum.Core.MkvToolNix;
 using Universum.Core.Processes;
 using Universum.Core.Rules;
+using Universum.Core.Speech;
 using Universum.Core.Subtitles;
 using Universum.Core.Templates;
 using Universum.Core.Text;
@@ -1381,6 +1382,59 @@ public sealed class BatchTests
         var title = BatchTitles.Of([plain, group], _ => "F|film").Single();
         Assert.Equal("Video 1=3, Video 2=2, Audio 1=3, Audio 2=3",
             string.Join(", ", BatchTitles.Slots(title).Select(s => $"{s.Key}={s.FileCount}")), "the n-th picture of each variant together");
+    }
+
+    [Test]
+    public void TheWrittenLanguageIsCheckedByTheSpeech()
+    {
+        // owner, 9. 12. 2026: a Czech dub written as "eng" – the speech checks the written language on a sample of the
+        // series; a sure other language corrects it, Czech against Slovak is never told on these few pieces
+        MediaFile Episode(int number) => new()
+        {
+            Path = $"/s/Vymyslený seriál S01E{number:00}.mkv",
+            Duration = TimeSpan.FromMinutes(25),
+            Tracks =
+            [
+                new MediaTrack { Id = 0, Type = TrackType.Video, Codec = "AVC/H.264/MPEG-4p10" },
+                new MediaTrack { Id = 1, Type = TrackType.Audio, Language = new LanguageTag("eng", "en") },
+            ],
+        };
+
+        var episodes = Enumerable.Range(1, 7).Select(Episode).ToList();
+        var group = BatchGroup.Of(StructureSignature.Of(episodes[0]), 0, episodes);
+        var sample = SpeechTargets.Checks([group], series: true);
+        Assert.True(sample.Select(t => Path.GetFileName(t.File.Path)).SequenceEqual(["Vymyslený seriál S01E01.mkv", "Vymyslený seriál S01E04.mkv", "Vymyslený seriál S01E07.mkv"]) &&
+                    sample.All(t => t.Check && !t.ForGroup), "the first, middle and last episode: " + string.Join(", ", sample.Select(t => Path.GetFileName(t.File.Path))));
+        Assert.True(SpeechTargets.ChecksToFollow([group]).Count == 0, "nothing heard yet – nothing follows");
+
+        SpokenLanguageResult Heard(string language, params string[] pieces) =>
+            new(language, 1, [.. pieces.Select((l, i) => new SpeechPiece(TimeSpan.FromMinutes(i), l, 0.9))], pieces.Distinct().Count() > 1 ? "úseky: …" : null);
+        Assert.True(SpeechTargets.KeepCheck(sample[0], Heard("cs", "cs", "cs")) is { Primary: "cs" }, "Czech heard surely");
+        Assert.True(SpeechTargets.KeepCheck(sample[1], Heard("cs", "cs")) is null, "a single piece is not sure");
+        Assert.True(SpeechTargets.KeepCheck(sample[2], Heard("en", "en", "en")) is { Primary: "en" }, "English as written");
+        var follow = SpeechTargets.ChecksToFollow([group]);
+        Assert.True(follow.Count == 4 && follow.All(t => t.Check) && follow.All(t => !group.IsSpeechChecked(t.File.Path, t.Key)),
+            "the sample contradicted the file: the other episodes are checked too – " + follow.Count);
+
+        var analysis = new BatchAnalysis("/s", false, [group], [], []);
+        var items = BatchPlanner.Plan(analysis, BatchTemplate.RulesOnly);
+        var first = items.Single(i => i.File == episodes[0]);
+        Assert.True(first.Target.Tracks.Single(t => t.Type == TrackType.Audio).Language.Primary == "cs" &&
+                    BatchPlanner.Evidence(episodes[0].Tracks[1], new SlotKey(TrackType.Audio, 0), group, episodes[0].Path) is { Source: EvidenceSource.SpeechCheck, Confidence: Confidence.High, Detail: not null },
+            "the written English corrected to Czech, by itself");
+        Assert.True(items.Where(i => i.File != episodes[0]).All(i => i.Target.Tracks.Single(t => t.Type == TrackType.Audio).Language.Primary == "en"),
+            "the written language stays where the speech did not say surely otherwise");
+
+        // a written Czech heard as Slovak stays Czech (the few pieces do not tell them apart)
+        var czech = new MediaFile { Path = "/f/Vymyslený film.mkv", Duration = TimeSpan.FromMinutes(90), Tracks = [episodes[0].Tracks[0], new MediaTrack { Id = 1, Type = TrackType.Audio, Language = new LanguageTag("cze", "cs") }] };
+        var film = BatchGroup.Of(StructureSignature.Of(czech), 0, [czech]);
+        var check = SpeechTargets.Checks([film], series: false).Single();
+        Assert.True(SpeechTargets.KeepCheck(check, Heard("sk", "sk", "sk")) is { Primary: "cs" } && SpeechTargets.Checks([film], series: false).Count == 0,
+            "Czech stays Czech; a checked track is not checked again");
+
+        // the user's own choice is never checked
+        group.Decisions.Languages[new SlotKey(TrackType.Audio, 0)] = LanguageTag.FromCode("en");
+        Assert.True(SpeechTargets.ChecksToFollow([group]).Count == 0, "decided by the user – not checked");
     }
 
     [Test]

@@ -42,6 +42,12 @@ public enum EvidenceSource
 
     /// <summary>Language recognised from the speech of an audio track (whisper.cpp).</summary>
     Speech,
+
+    /// <summary>
+    /// The language written in the file corrected by the speech of the track (owner, 9. 12. 2026 – a Czech dub written as
+    /// "eng"): the speech said another language surely; <see cref="LanguageEvidence.Detail"/> names the written one.
+    /// </summary>
+    SpeechCheck,
 }
 
 public sealed record LanguageEvidence(LanguageTag Language, Confidence Confidence, EvidenceSource Source)

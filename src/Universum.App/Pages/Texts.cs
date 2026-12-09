@@ -96,7 +96,7 @@ public static class Texts
         EvidenceSource.Similarity => Loc.T("NÁVRH podľa podobnej stopy – potvrďte"),
         EvidenceSource.SubtitleText => Loc.T("NÁVRH podľa textu titulkov – potvrďte"),
         EvidenceSource.SubtitleAnalysis => Loc.T("NÁVRH UNIVERSUM podľa textu titulkov") + (evidence?.Detail is { } read ? $" ({read})" : "") + Loc.T(" – iný jazyk vyberte"),
-        EvidenceSource.Speech when evidence!.IsUsable => Loc.T("podľa reči – isté") + (evidence.Detail is { } sure ? $" ({sure})" : ""),
+        EvidenceSource.Speech when evidence is { IsUsable: true } usable => Loc.T("podľa reči – isté") + (usable.Detail is { } sure ? $" ({sure})" : ""),
         EvidenceSource.Speech => Loc.T("NÁVRH podľa reči – potvrďte") + (evidence?.Detail is { } detail ? $" ({detail})" : ""),
         EvidenceSource.SpeechCheck => Loc.F("opravené podľa reči – v súbore bolo {0}", evidence?.Detail ?? "?"),
         _ => "",

@@ -790,14 +790,42 @@ public sealed partial class BatchPageViewModel
         StopCommand.NotifyCanExecuteChanged();
         void OnWaiting(TimeSpan delay) => RunState = Loc.F("{0} žiada spomaliť – čakám {1:0} s a pokračujem…", service, Math.Ceiling(delay.TotalSeconds));
         titles.Waiting += OnWaiting;
-        int asked = 0, found = 0, unverified = 0, ambiguous = 0, nowhere = 0;
+        int asked = 0, found = 0, unverified = 0, ambiguous = 0, nowhere = 0, fromTray = 0;
         var problem = "";
         try
         {
+            // owner, 9. 12. 2026: the Zásobník TMDB first – the films and series put there before processing
+            RunState = Loc.T("Zásobník TMDB…");
+            var trayFilms = pending.Count > 0 ? await _services.TmdbTray.TitlesAsync(titles, MediaKind.Movie, _tmdbCancellation.Token) : [];
+            var traySeries = seriesGuess is not null || (_library.Units?.Any(Unnamed) ?? false)
+                ? await _services.TmdbTray.TitlesAsync(titles, MediaKind.Series, _tmdbCancellation.Token)
+                : [];
             foreach (var (path, guess) in pending)
             {
                 asked++;
                 RunState = Loc.F("{0} {1} / {2} ({3} rôznych názvov)…", service, asked, pending.Count, questions);
+                if (TmdbTray.Find(trayFilms, MediaKind.Movie, guess.Name, guess.Year) is { } filmInTray && LibraryTitle(filmInTray.Title, path).Title is { } trayFilm)
+                {
+                    // the film of the tray: named so – used by itself (the user put it there); else the most probable (⚠)
+                    _candidates[path] = [filmInTray.Title];
+                    _library.MovieSuggestions[path] = trayFilm;
+                    if (filmInTray.Sure && automaticDecisions != AutomaticDecisions.Careful)
+                    {
+                        _library.Movies[path] = trayFilm;
+                        _library.UnverifiedTitles.Remove(path);
+                        _unverifiedNotes.Remove(path);
+                    }
+                    else
+                    {
+                        _library.UnverifiedTitles.Add(path);
+                        _unverifiedNotes[path] = Loc.F("Zásobník TMDB: {0} – názov alebo rok sa od mena súboru líši; ak je správny, potvrďte ho.", filmInTray.Title.Display);
+                    }
+
+                    found++;
+                    fromTray++;
+                    continue;
+                }
+
                 // the name of a file may be wrong (owner, 28. 10.): searched also without the year or shortened, matched
                 // also by a similar name; whatever is not the name and year as read waits for confirmation at the file
                 var results = await titles.SearchTolerantAsync(MediaKind.Movie, guess.Name, guess.Year, _tmdbCancellation.Token);
@@ -843,6 +871,11 @@ public sealed partial class BatchPageViewModel
                     {
                         _library.UnverifiedTitles.Remove(path);
                         _unverifiedNotes.Remove(path);
+                        // owner, 9. 12. 2026: the only film named exactly so, which HISTRA does not speak against, is sure
+                        if (automaticDecisions != AutomaticDecisions.Careful && results.IsSure(match, guess.Name, guess.Year))
+                        {
+                            _library.Movies[path] = info;
+                        }
                     }
                 }
                 else if (results.Titles.Count > 0)
@@ -874,6 +907,27 @@ public sealed partial class BatchPageViewModel
             {
                 seriesAsked++;
                 RunState = Loc.F("{0}: seriál {1}…", service, unit.Name!.Name);
+                if (TmdbTray.Find(traySeries, MediaKind.Series, unit.Name.Name, unit.Name.Year) is { } unitInTray &&
+                    LibraryTitle(unitInTray.Title, unit.Files.FirstOrDefault()).Title is { } unitSeries)
+                {
+                    // the series of the tray first (owner, 9. 12. 2026)
+                    foreach (var file in unit.Files)
+                    {
+                        if (unitInTray.Sure && automaticDecisions != AutomaticDecisions.Careful)
+                        {
+                            _library.SeriesOfFile[file] = unitSeries;
+                        }
+                        else
+                        {
+                            _library.SeriesSuggestionOfFile[file] = unitSeries;
+                        }
+                    }
+
+                    seriesFound++;
+                    fromTray++;
+                    continue;
+                }
+
                 var results = await titles.SearchTolerantAsync(MediaKind.Series, unit.Name.Name, unit.Name.Year, _tmdbCancellation.Token);
                 if ((results.Best(unit.Name.Name, results.Loosened is null ? unit.Name.Year : null) ?? results.OnlyOne(unit.Name.Year)) is { } show &&
                     TitleGuess.Typed(MediaKind.Series, TmdbPicker.TitleText(show).Text) is { } info)
@@ -898,7 +952,30 @@ public sealed partial class BatchPageViewModel
 
             // the series of a folder (owner, 9. 12. 2026): named exactly and confirmed – used by itself; else the likeliest
             // waits for "Prijímam" (⚠); nothing found – the name from the folder stays suggested
-            if (seriesGuess is { } ofFolder && _library is { Series: null } library)
+            if (seriesGuess is { } trayFolder && _library is { Series: null } trayLibrary &&
+                TmdbTray.Find(traySeries, MediaKind.Series, trayFolder.Name, trayFolder.Year) is { } folderInTray && LibraryTitle(folderInTray.Title, null).Title is { } folderSeries)
+            {
+                // the series of the tray first (owner, 9. 12. 2026): named so – used by itself; else the most probable (⚠)
+                seriesAsked++;
+                seriesFound++;
+                fromTray++;
+                if (folderInTray.Sure && automaticDecisions != AutomaticDecisions.Careful)
+                {
+                    trayLibrary.Series = folderSeries;
+                    trayLibrary.SeriesUnverified = false;
+                }
+                else
+                {
+                    trayLibrary.SeriesSuggestion = folderSeries;
+                    trayLibrary.SeriesUnverified = true;
+                    _seriesNote = Loc.F("Zásobník TMDB: {0} – názov alebo rok sa od priečinka líši", folderInTray.Title.Display);
+                }
+
+                OnPropertyChanged(nameof(SeriesTitle));
+                OnPropertyChanged(nameof(SeriesSuggestion));
+                OnLibraryChanged();
+            }
+            else if (seriesGuess is { } ofFolder && _library is { Series: null } library)
             {
                 seriesAsked++;
                 RunState = Loc.F("{0}: seriál {1}…", service, ofFolder.Name);
@@ -928,12 +1005,14 @@ public sealed partial class BatchPageViewModel
             if (pending.Count == 0 && seriesGuess is not null)
             {
                 RunState = seriesFound == 0 ? Loc.F("{0}: seriál sa nenašiel – ostáva názov z priečinka (návrh).", service)
+                    : fromTray > 0 && _library.Series is { } traySure ? Loc.F("Zásobník TMDB: seriál {0} – isté.", traySure.FolderName)
                     : _library.Series is { } sureSeries ? Loc.F("{0}: seriál {1} – isté (presný názov, HISTRA nenamieta).", service, sureSeries.FolderName)
                     : Loc.F("{0}: seriál {1} – najpravdepodobnejší (⚠ {2}).", service, _library.SeriesSuggestion?.FolderName, _seriesNote);
                 return;
             }
 
-            RunState = (seriesAsked > 0 ? Loc.F("Seriály: nájdené {0} z {1} – návrh potvrďte pri skupine (Potvrdiť seriál) alebo dajte Prijať návrhy. ", seriesFound, seriesAsked) : "") +
+            RunState = (fromTray > 0 ? Loc.F("Zo Zásobníka TMDB: {0}. ", fromTray) : "") +
+                       (seriesAsked > 0 ? Loc.F("Seriály: nájdené {0} z {1} – návrh potvrďte pri skupine (Potvrdiť seriál) alebo dajte Prijať návrhy. ", seriesFound, seriesAsked) : "") +
                        Loc.F("Spresnené názvy ({0}): {1} z {2} navrhnutých", service, found, pending.Count) +
                        (unverified > 0 ? Loc.F(", {0} čaká na potvrdenie (⚠ pri súbore – názov sa líšil od mena súboru alebo HISTRA titul nepotvrdila)", unverified) : "") +
                        (ambiguous > 0 ? Loc.F(", {0} majú viac možných titulov (⚠ pri súbore – vyberte správny)", ambiguous) : "") +

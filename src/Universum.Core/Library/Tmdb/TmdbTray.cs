@@ -101,6 +101,30 @@ public static partial class TmdbTray
         return (seriesText, filmsText);
     }
 
+    /// <summary>
+    /// The title a name (and year) means among the titles of the Zásobník TMDB (owner, 9. 12. 2026: "nech hľadá prioritne
+    /// v Zásobníku TMDB – tam zvyčajne ešte pred spracovaním pridávam seriály a filmy"): the only one of the kind named so –
+    /// by any of its names – in the year (or a year off when none of the year is), sure; the only one named so in another
+    /// year, or one whose name is written with a small mistake, the most probable; null when the tray has none (TMDB is
+    /// searched then). Another title of the tray is never taken only because it is the only one of the year.
+    /// </summary>
+    public static (TmdbTitle Title, bool Sure)? Find(IReadOnlyList<TmdbTitle> titles, MediaKind kind, string name, int? year)
+    {
+        var ofKind = titles.Where(t => t.Kind == kind).ToList();
+        var tray = new TitleResults(ofKind, "Zásobník TMDB");
+        if (tray.Best(name, year) is { } meant)
+        {
+            return (meant, true);
+        }
+
+        if (year is not null && TmdbClient.ExactMatch(ofKind, name, null) is { } otherYear)
+        {
+            return (otherYear, false);
+        }
+
+        return tray.Similar(name) is { } similar ? (similar.Title, false) : null;
+    }
+
     /// <summary>The page of an episode on TMDB.</summary>
     public static Uri EpisodeAddress(int id, int season, int episode) =>
         new($"https://www.themoviedb.org/tv/{id.ToString(CultureInfo.InvariantCulture)}/season/{season.ToString(CultureInfo.InvariantCulture)}/episode/{episode.ToString(CultureInfo.InvariantCulture)}");

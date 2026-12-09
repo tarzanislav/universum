@@ -12,6 +12,28 @@ namespace Universum.Tests;
 public sealed class TmdbTrayTests
 {
     [Test]
+    public void TheTrayIsAskedFirst()
+    {
+        // owner, 9. 12. 2026: the titles put into the tray before processing are found first – by any of their names
+        static TmdbTitle Title(MediaKind kind, int id, string name, string original, int year, params string[] other) =>
+            new(kind, id, name, original, "en", year, []) { OtherTitles = other, OtherTitlesRead = true };
+        IReadOnlyList<TmdbTitle> tray =
+        [
+            Title(MediaKind.Series, 101, "Invented River", "Vymyslená rieka", 2021, "Vymyšlená řeka"),
+            Title(MediaKind.Movie, 202, "The Golden Carp", "Zlatý kapor", 2019),
+            Title(MediaKind.Movie, 203, "Another Invented Film", "Another Invented Film", 2024),
+        ];
+
+        Assert.True(TmdbTray.Find(tray, MediaKind.Series, "Vymyšlená řeka", 2021) is ({ Id: 101 }, true), "a series by its Czech name");
+        Assert.True(TmdbTray.Find(tray, MediaKind.Series, "Invented River", null) is ({ Id: 101 }, true), "without a year");
+        Assert.True(TmdbTray.Find(tray, MediaKind.Movie, "Zlaty kapor", 2019) is ({ Id: 202 }, true), "a film by its original name");
+        Assert.True(TmdbTray.Find(tray, MediaKind.Movie, "Zlaty kapor", 2015) is ({ Id: 202 }, false), "another year – the most probable");
+        Assert.True(TmdbTray.Find(tray, MediaKind.Movie, "The Golden Crap", 2019) is ({ Id: 202 }, false), "a small mistake – the most probable");
+        Assert.True(TmdbTray.Find(tray, MediaKind.Movie, "Úplne iný film", 2024) is null, "the only film of the year is not taken for another one");
+        Assert.True(TmdbTray.Find(tray, MediaKind.Movie, "Invented River", 2021) is null, "a series is no film");
+    }
+
+    [Test]
     public void TitlesKeptInTheNote()
     {
         var note = TmdbTray.Add(null, new TmdbTrayEntry(MediaKind.Movie, 111, "Vymyslený film (2026)"));

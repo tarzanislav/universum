@@ -329,7 +329,84 @@ public static partial class SubtitleText
             }
         }
 
+        // owner, 9. 12. 2026: the language of subtitles without one is told for certain – a track the parts did not make
+        // certain is read whole (one run of FFmpeg for all of them; only then the whole file is read)
+        var unsure = file.TracksOf(TrackType.Subtitles)
+            .Where(t => t.ExternalFile is null && t.IsTextSubtitles && t.Language.IsUndetermined && !Rules.ForcedSubtitles.IsEmpty(t) &&
+                        (!file.IsMatroska || Converts(t)) && !(found.TryGetValue(t.Id, out var sure) && sure.Certain))
+            .ToList();
+        if (unsure.Count > 0 && StandaloneText(file) is null && ffmpeg is not null && File.Exists(ffmpeg))
+        {
+            foreach (var (id, text) in await WholeAsync(runner, ffmpeg, file, unsure, cancellationToken).ConfigureAwait(false))
+            {
+                if (Text.SubtitleLanguage.Detect(text) is { } result && (result.Certain || !found.ContainsKey(id)))
+                {
+                    found[id] = result;
+                }
+            }
+        }
+
         return found;
+    }
+
+    /// <summary>
+    /// The whole text of text subtitle tracks, by one run of FFmpeg (the whole file is read – only for tracks without a
+    /// language the parts did not make certain). Keys are track IDs; a track that could not be read is missing.
+    /// </summary>
+    public static async Task<IReadOnlyDictionary<int, string>> WholeAsync(
+        IProcessRunner runner, string ffmpeg, MediaFile file, IReadOnlyList<MediaTrack> tracks, CancellationToken cancellationToken = default)
+    {
+        var texts = new Dictionary<int, string>();
+        var subtitles = file.TracksOf(TrackType.Subtitles).Where(t => t.ExternalFile is null).ToList();
+        var folder = Path.Combine(Path.GetTempPath(), "UNIVERSUM", "subtitles-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        try
+        {
+            var arguments = new List<string> { "-nostdin", "-hide_banner", "-loglevel", "error", "-i", file.Path };
+            foreach (var track in tracks)
+            {
+                var ordinal = subtitles.FindIndex(s => s.Id == track.Id);
+                if (ordinal >= 0)
+                {
+                    arguments.AddRange(["-map", "0:s:" + ordinal.ToString(CultureInfo.InvariantCulture), "-c:s", "srt", "-f", "srt", PartFile(folder, track, 0)]);
+                }
+            }
+
+            try
+            {
+                await runner.RunAsync(new ProcessRequest(ffmpeg, arguments) { Timeout = TimeSpan.FromMinutes(30), Background = true }, cancellationToken).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is TimeoutException or ProcessStartException)
+            {
+                // what FFmpeg wrote so far is read
+            }
+
+            foreach (var track in tracks)
+            {
+                var whole = PartFile(folder, track, 0);
+                if (File.Exists(whole) && Clean(await File.ReadAllTextAsync(whole, cancellationToken).ConfigureAwait(false)) is { Length: > 0 } text)
+                {
+                    texts[track.Id] = text;
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // what was read is kept
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(folder, recursive: true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // a temporary folder left behind is harmless
+            }
+        }
+
+        return texts;
     }
 
     /// <summary>

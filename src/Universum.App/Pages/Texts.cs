@@ -97,6 +97,7 @@ public static class Texts
         EvidenceSource.SubtitleText => Loc.T("NÁVRH podľa textu titulkov – potvrďte"),
         EvidenceSource.SubtitleAnalysis => Loc.T("NÁVRH UNIVERSUM podľa textu titulkov") + (evidence?.Detail is { } read ? $" ({read})" : "") + Loc.T(" – iný jazyk vyberte"),
         EvidenceSource.Speech => Loc.T("NÁVRH podľa reči – potvrďte") + (evidence?.Detail is { } detail ? $" ({detail})" : ""),
+        EvidenceSource.SpeechCheck => Loc.F("opravené podľa reči – v súbore bolo {0}", evidence?.Detail ?? "?"),
         _ => "",
     };
 

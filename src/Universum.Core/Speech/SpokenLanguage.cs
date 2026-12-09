@@ -68,7 +68,18 @@ public enum SpeechStage
 public readonly record struct SpeechProgress(double Fraction, SpeechStage Stage);
 
 /// <summary>An audio track to be heard: the file, the number of the track among its audio tracks (0 = the first), its length.</summary>
-public sealed record SpeechTrack(string Path, int AudioOrdinal, TimeSpan? Duration);
+/// <param name="Checking">
+/// The language is written in the file and only checked (owner, 9. 12. 2026: on fewer places): six places cut, the two
+/// most spoken pieces heard by the quick model, Czech and Slovak not compared.
+/// </param>
+public sealed record SpeechTrack(string Path, int AudioOrdinal, TimeSpan? Duration, bool Checking = false)
+{
+    /// <summary>The places the track is cut at: all of them, every other one when only checked.</summary>
+    public IReadOnlyList<TimeSpan> Places => Checking ? [.. SpokenLanguage.Positions(Duration).Where((_, i) => i % 2 == 1 || SpokenLanguage.Positions(Duration).Count == 1)] : SpokenLanguage.Positions(Duration);
+
+    /// <summary>The pieces heard at most, and at a time.</summary>
+    public (int Most, int AtOnce) Hearing => Checking ? (2, 2) : (SpokenLanguage.HeardAtOnce * 2, SpokenLanguage.HeardAtOnce);
+}
 
 /// <summary>
 /// Recognises the spoken language of an audio track: FFmpeg cuts short pieces from twelve places of the film (not the
@@ -272,7 +283,7 @@ public static partial class SpokenLanguage
                     var heard = await ListenAsync(folder, Prefix(t), tools, runner, tracks[t], cut,
                         (fraction, stage) => Report(track, track + fraction, stage), cancellationToken).ConfigureAwait(false);
                     result = Settle(heard);
-                    if (NeedsComparison(heard, result) is { } wave)
+                    if (!tracks[t].Checking && NeedsComparison(heard, result) is { } wave)
                     {
                         if (tools.Accurate is not null)
                         {
@@ -353,7 +364,7 @@ public static partial class SpokenLanguage
 
     // the pieces of a track, cut ahead (while the track before is heard)
     private static Task<(string?[] Waves, string? Problem)> FirstCut(string folder, SpeechTools tools, IProcessRunner runner, SpeechTrack track, int index, CancellationToken cancellationToken) =>
-        CutAsync(folder, Prefix(index), tools, runner, track.Path, track.AudioOrdinal, Positions(track.Duration), 0, cancellationToken);
+        CutAsync(folder, Prefix(index), tools, runner, track.Path, track.AudioOrdinal, track.Places, 0, cancellationToken);
 
     // what the pieces of a track heard: the pieces, the first complaint of a tool, the clearest Czech or Slovak piece,
     // whether the speech was only under music (no piece clearly speech)
@@ -365,7 +376,8 @@ public static partial class SpokenLanguage
         string folder, string prefix, SpeechTools tools, IProcessRunner runner, SpeechTrack track, Task<(string?[] Waves, string? Problem)>? firstCut,
         Action<double, SpeechStage> report, CancellationToken cancellationToken)
     {
-        var positions = Positions(track.Duration);
+        var positions = track.Places;
+        var (mostHeard, atOnce) = track.Hearing;
         var pieces = new List<SpeechPiece>();
         report(0, SpeechStage.Cutting);
         var (waves, problem) = firstCut is not null
@@ -396,7 +408,7 @@ public static partial class SpokenLanguage
         var underMusic = speech.Count == 0;
         if (underMusic)
         {
-            speech = [.. ranked.Where(s => s.Score >= SpeechOrMusic.WithMusic).Take(HeardAtOnce)];
+            speech = [.. ranked.Where(s => s.Score >= SpeechOrMusic.WithMusic).Take(atOnce)];
         }
 
         foreach (var music in ranked.Where(s => !speech.Contains(s)))
@@ -407,11 +419,11 @@ public static partial class SpokenLanguage
         var gauge = CutShare;
         report(gauge, SpeechStage.Listening);
         (string Wave, double Probability)? clearest = null; // the surest Czech or Slovak piece, kept for the comparison
-        var most = Math.Min(speech.Count, HeardAtOnce * Rounds.Length);
+        var most = Math.Min(speech.Count, mostHeard);
         for (var round = 0; round < Rounds.Length; round++)
         {
             // the three most spoken pieces at once; three more only when they do not agree clearly
-            var batch = speech.Skip(round * HeardAtOnce).Take(Math.Min(HeardAtOnce, most - (round * HeardAtOnce))).ToList();
+            var batch = speech.Skip(round * atOnce).Take(Math.Min(atOnce, most - (round * atOnce))).ToList();
             if (batch.Count == 0 || (round > 0 && IsClear(pieces)))
             {
                 break;

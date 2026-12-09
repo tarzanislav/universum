@@ -182,13 +182,25 @@ public sealed partial class BatchPageViewModel
         }
 
         var series = _library?.Kind == MediaKind.Series;
-        var (targets, known) = scope switch
+        var (heardTargets, known) = scope switch
         {
             SpeechScope.Selected => SpeechTargets.ForFiles(_selectedFiles.Select(f => (f.Item.Group, f.Item.File))),
             SpeechScope.Group when ShownGroups.Count > 0 => SpeechTargets.ForGroups(ShownGroups, series),
             SpeechScope.All => SpeechTargets.ForGroups(only ?? _analysis.Groups, series),
             _ => (Array.Empty<SpeechTarget>(), 0),
         };
+
+        // owner, 9. 12. 2026: the written languages checked by the speech too (fewer places; a series through a sample)
+        IReadOnlyList<BatchGroup> checkedGroups = scope switch
+        {
+            SpeechScope.Group => [.. ShownGroups],
+            SpeechScope.All => [.. only ?? _analysis.Groups],
+            _ => [],
+        };
+        var checks = scope == SpeechScope.Selected
+            ? SpeechTargets.ChecksOf(_selectedFiles.Select(f => (f.Item.Group, f.Item.File)))
+            : SpeechTargets.Checks(checkedGroups, series);
+        var targets = heardTargets.Concat(checks).ToList();
         if (automatic && targets.Count == 0)
         {
             // after the analysis: every audio track has its language – the summary of the analysis stays
@@ -201,7 +213,7 @@ public sealed partial class BatchPageViewModel
         OnPropertyChanged(nameof(ShowsProgress));
         OnPropertyChanged(nameof(StopText));
         StopCommand.NotifyCanExecuteChanged();
-        int recognised = 0, failed = 0;
+        int recognised = 0, failed = 0, checkedTracks = 0, corrected = 0;
         var notes = new List<string>();
 
         // the results as they come (also the ones decided before a stop) – kept on the window's thread at the end
@@ -217,7 +229,18 @@ public sealed partial class BatchPageViewModel
                 }
 
                 var target = targets[index];
-                if (result.Language is { } code)
+                if (target.Check)
+                {
+                    // the written language checked: corrected only when the speech surely says another one
+                    checkedTracks++;
+                    if (SpeechTargets.KeepCheck(target, result) is { } heardLanguage && heardLanguage.Primary != target.Track.Language.Primary)
+                    {
+                        corrected++;
+                        notes.Add(Loc.F("{0} – {1}: v súbore {2}, reč {3}", Path.GetFileName(target.File.Path), Texts.Slot(target.Key),
+                            Texts.Language(target.Track.Language), Texts.Language(heardLanguage)));
+                    }
+                }
+                else if (result.Language is { } code)
                 {
                     SpeechTargets.Keep(target, new LanguageEvidence(LanguageTag.FromCode(code), Confidence.Medium, EvidenceSource.Speech)
                     {
@@ -241,12 +264,19 @@ public sealed partial class BatchPageViewModel
                 RunState = Loc.T("Overujem nástroje rozpoznávania reči…");
                 var tools = await _services.SpeechAsync(cancellation.Token);
                 RunState = Loc.T("Pripravujem stopy na počúvanie…");
-                var tracks = new List<SpeechTrack>(targets.Count);
-                foreach (var target in targets)
+                async Task<List<SpeechTrack>> TracksOf(IEnumerable<SpeechTarget> list)
                 {
-                    var ordinal = await _services.AudioOrdinalAsync(target.File.Path, target.Track, target.Key.Ordinal, cancellation.Token);
-                    tracks.Add(new SpeechTrack(target.File.Path, ordinal, target.File.Duration));
+                    var made = new List<SpeechTrack>();
+                    foreach (var target in list)
+                    {
+                        var ordinal = await _services.AudioOrdinalAsync(target.File.Path, target.Track, target.Key.Ordinal, cancellation.Token);
+                        made.Add(new SpeechTrack(target.File.Path, ordinal, target.File.Duration, target.Check));
+                    }
+
+                    return made;
                 }
+
+                var tracks = await TracksOf(targets);
 
                 // owner, 1. 11. 2026: as fast as possible – all tracks at once (the next one is cut while one is heard, Czech
                 // against Slovak for all of them by one run of the accurate model); a gauge 0–100 % with what it does
@@ -259,6 +289,17 @@ public sealed partial class BatchPageViewModel
                 });
                 await SpokenLanguage.DetectManyAsync(tools, _services.Runner, tracks, (track, result) => heard[track] = result, gauge, cancellation.Token);
                 Apply();
+
+                // a sampled episode said another language than the written one: the other episodes of its group are checked
+                if (SpeechTargets.ChecksToFollow(checkedGroups) is { Count: > 0 } follow)
+                {
+                    var first = targets.Count;
+                    targets.AddRange(follow);
+                    names.AddRange(follow.Select(t => $"{Path.GetFileName(t.File.Path)} – {Texts.Slot(t.Key)}"));
+                    await SpokenLanguage.DetectManyAsync(tools, _services.Runner, await TracksOf(follow), (track, result) => heard[first + track] = result,
+                        new Progress<(int Track, SpeechProgress Step)>(p => ((IProgress<(int, SpeechProgress)>)gauge).Report((first + p.Track, p.Step))), cancellation.Token);
+                    Apply();
+                }
             }
 
             Replan();
@@ -266,6 +307,7 @@ public sealed partial class BatchPageViewModel
                            ? scope == SpeechScope.Selected ? Loc.T("Vyberte v zozname súbory, ktoré sa majú vypočuť.") : Loc.T("Audio: žiadne stopy bez jazyka.")
                            : Texts.Detection(Loc.T("Audio"), recognised, failed, 0,
                                known > 0 ? Loc.F("{0} už jazyk má (z názvu stopy, vašej voľby alebo skoršieho rozpoznania)", known) : null)) +
+                       (checkedTracks > 0 ? " " + Loc.F("Jazyk zapísaný v súbore overený rečou: {0}, opravený: {1}.", checkedTracks, corrected) : "") +
                        (notes.Count > 0 ? " " + string.Join("; ", notes.Take(3)) + (notes.Count > 3 ? Loc.F(" (a ďalšie: {0})", notes.Count - 3) : "") + "." : "");
         }
         catch (OperationCanceledException)

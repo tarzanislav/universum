@@ -68,6 +68,32 @@ public sealed class BatchGroup(string signature, int index)
     public LanguageEvidence? FileSuggestion(string path, SlotKey key) =>
         FileSuggestions.TryGetValue(path, out var suggestions) && suggestions.TryGetValue(key, out var suggestion) ? suggestion : null;
 
+    /// <summary>
+    /// What the speech said of the audio tracks whose language the file writes (owner, 9. 12. 2026: the written language
+    /// is checked by the speech too, on fewer places): per file and track the language heard surely, or null when the
+    /// speech did not tell it surely – then the written language stays.
+    /// </summary>
+    public Dictionary<string, Dictionary<SlotKey, LanguageTag?>> SpeechChecks { get; } =
+        new(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+
+    /// <summary>The written language of the track was checked by its speech.</summary>
+    public bool IsSpeechChecked(string path, SlotKey key) => SpeechChecks.TryGetValue(path, out var checks) && checks.ContainsKey(key);
+
+    /// <summary>The language the speech of the track said surely; null when not checked or not sure.</summary>
+    public LanguageTag? SpeechCheck(string path, SlotKey key) =>
+        SpeechChecks.TryGetValue(path, out var checks) && checks.TryGetValue(key, out var heard) ? heard : null;
+
+    /// <summary>Keeps what the speech of a track with a written language said (null: nothing sure).</summary>
+    public void KeepSpeechCheck(string path, SlotKey key, LanguageTag? heard)
+    {
+        if (!SpeechChecks.TryGetValue(path, out var checks))
+        {
+            SpeechChecks[path] = checks = [];
+        }
+
+        checks[key] = heard;
+    }
+
     /// <summary>Sets the suggestion for a track of one file.</summary>
     public void SuggestForFile(string path, SlotKey key, LanguageEvidence suggestion)
     {

@@ -182,7 +182,7 @@ public static class BatchPlanner
             {
                 evidence[key] = found;
                 if (found.IsUsable && (track.Language.IsUndetermined ||
-                                       found.Source is EvidenceSource.FileDecision or EvidenceSource.GroupDecision or EvidenceSource.SubtitleAnalysis))
+                                       found.Source is EvidenceSource.FileDecision or EvidenceSource.GroupDecision or EvidenceSource.SubtitleAnalysis or EvidenceSource.SpeechCheck))
                 {
                     languages[track.Id] = found.Language;
                 }
@@ -376,6 +376,13 @@ public static class BatchPlanner
         if (group.Detected.TryGetValue(key, out var detected))
         {
             return detected;
+        }
+
+        // owner, 9. 12. 2026: a written language the speech surely contradicts (a Czech dub written as "eng") is corrected
+        if (track.Type == TrackType.Audio && !track.Language.IsUndetermined &&
+            group.SpeechCheck(path ?? group.Representative.Path, key) is { } heard && heard.Primary != track.Language.Primary)
+        {
+            return new LanguageEvidence(heard, Confidence.High, EvidenceSource.SpeechCheck) { Detail = Languages.Find(track.Language.Primary)?.Name ?? track.Language.Primary };
         }
 
         if (!track.Language.IsUndetermined)

@@ -8,8 +8,9 @@ using Universum.Core.Text;
 namespace Universum.Core.Speech;
 
 /// <summary>What one piece of an audio track said: the language whisper heard and how sure it was.</summary>
-/// <param name="Language">ISO 639-1 code ("cs"), or null when the piece was silent, empty or not recognised.</param>
-public sealed record SpeechPiece(TimeSpan At, string? Language, double Probability, bool Silent = false);
+/// <param name="Language">ISO 639-1 code ("cs"), or null when the piece was silent, empty, music or not recognised.</param>
+/// <param name="Music">Music or singing, not speech (<see cref="SpeechOrMusic"/>): not heard, it never votes (owner, 9. 12. 2026).</param>
+public sealed record SpeechPiece(TimeSpan At, string? Language, double Probability, bool Silent = false, bool Music = false);
 
 /// <summary>The spoken language of an audio track decided from its pieces; always only a suggestion for the user.</summary>
 /// <param name="Language">ISO 639-1 code of the language most pieces heard, or null when none can be told.</param>
@@ -70,9 +71,10 @@ public readonly record struct SpeechProgress(double Fraction, SpeechStage Stage)
 public sealed record SpeechTrack(string Path, int AudioOrdinal, TimeSpan? Duration);
 
 /// <summary>
-/// Recognises the spoken language of an audio track: FFmpeg cuts short pieces from several places of the film (not
-/// only the beginning, where music often plays) as 16 kHz mono WAV, silent pieces are left out, whisper.cpp tells the
-/// language of each, and the pieces vote. Czech and Slovak are told apart carefully: a piece of the other one, or a
+/// Recognises the spoken language of an audio track: FFmpeg cuts short pieces from twelve places of the film (not the
+/// beginning nor the end titles) as 16 kHz mono WAV, silent pieces and pieces of music or singing are left out (owner,
+/// 9. 12. 2026: only spoken words decide – <see cref="SpeechOrMusic"/>), whisper.cpp tells the language of the pieces
+/// with the most speech, and they vote. Czech and Slovak are told apart carefully: a piece of the other one, or a
 /// single piece, makes the suggestion a doubtful one. Nothing leaves the computer.
 /// </summary>
 public static partial class SpokenLanguage
@@ -86,17 +88,23 @@ public static partial class SpokenLanguage
     /// <summary>Czech and Slovak transcriptions closer than this (mean log-probability) leave the choice to the user.</summary>
     public const double ClearMargin = 0.08;
 
-    private static readonly TimeSpan PieceLength = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan PieceLength = TimeSpan.FromSeconds(15);
+
+    /// <summary>The places a track is cut at (a piece of each is measured for speech; the most spoken ones are heard).</summary>
+    public const int Candidates = 12;
+
+    /// <summary>The pieces heard at a time: the most spoken three, then the next three when they do not agree clearly.</summary>
+    public const int HeardAtOnce = 3;
 
     /// <summary>
-    /// Where the pieces start: one piece of a short file; otherwise at 20, 50 and 80 % of the film and, when they do
-    /// not agree, at 35 and 65 %; without a known length at 1, 5 and 15 minutes (and 30 and 45).
+    /// Where the pieces start: one piece of a short file; otherwise twelve places from 6 % to 92 % of the film (the
+    /// opening and the end titles, where songs play, left out); without a known length from 1 to 45 minutes.
     /// </summary>
     public static IReadOnlyList<TimeSpan> Positions(TimeSpan? duration)
     {
         if (duration is not { } length)
         {
-            return [TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(15), TimeSpan.FromMinutes(30), TimeSpan.FromMinutes(45)];
+            return [.. new[] { 1, 3, 5, 8, 12, 16, 20, 25, 30, 35, 40, 45 }.Select(m => TimeSpan.FromMinutes(m))];
         }
 
         if (length < TimeSpan.FromMinutes(2))
@@ -105,7 +113,8 @@ public static partial class SpokenLanguage
         }
 
         var last = length - PieceLength;
-        return new[] { 0.2, 0.5, 0.8, 0.35, 0.65 }.Select(f => TimeSpan.FromSeconds(Math.Min(last.TotalSeconds, length.TotalSeconds * f))).ToList();
+        return [.. Enumerable.Range(0, Candidates).Select(i => 0.06 + (i * 0.86 / (Candidates - 1)))
+            .Select(f => TimeSpan.FromSeconds(Math.Round(Math.Min(last.TotalSeconds, length.TotalSeconds * f), 1))).Distinct()];
     }
 
     /// <summary>The language of the audio track with this number among the file's audio tracks (0 = the first).</summary>
@@ -182,9 +191,10 @@ public static partial class SpokenLanguage
         }
     }
 
-    // the share of the listening each part takes: the first three pieces cut and heard, the two more when they do not
-    // agree (all of it when they do)
-    private static readonly (double Cut, double Hear)[] Rounds = [(0.2, 0.6), (0.05, 0.15)];
+    // the share of the listening each part takes: all pieces cut and measured, the three most spoken heard, the next three
+    // when they do not agree (all of it when they do)
+    private const double CutShare = 0.25;
+    private static readonly double[] Rounds = [0.5, 0.25];
 
     // the part of the gauge of one track the listening takes; the rest is Czech against Slovak when it is needed
     private const double ListeningShare = 0.3;
@@ -341,76 +351,83 @@ public static partial class SpokenLanguage
     // the pieces of a track named apart from the others in the one folder
     private static string Prefix(int track) => $"t{track + 1}-";
 
-    // the first three pieces of a track, cut ahead (while the track before is heard)
+    // the pieces of a track, cut ahead (while the track before is heard)
     private static Task<(string?[] Waves, string? Problem)> FirstCut(string folder, SpeechTools tools, IProcessRunner runner, SpeechTrack track, int index, CancellationToken cancellationToken) =>
-        CutAsync(folder, Prefix(index), tools, runner, track.Path, track.AudioOrdinal, Positions(track.Duration).Take(3).ToList(), 0, cancellationToken);
+        CutAsync(folder, Prefix(index), tools, runner, track.Path, track.AudioOrdinal, Positions(track.Duration), 0, cancellationToken);
 
-    // what the pieces of a track heard: the pieces, the first complaint of a tool, the clearest Czech or Slovak piece
-    private sealed record Heard(List<SpeechPiece> Pieces, string? Problem, string? Clearest);
+    // what the pieces of a track heard: the pieces, the first complaint of a tool, the clearest Czech or Slovak piece,
+    // whether the speech was only under music (no piece clearly speech)
+    private sealed record Heard(List<SpeechPiece> Pieces, string? Problem, string? Clearest, bool UnderMusic = false);
 
-    // the pieces of one track cut (the first three may be cut already) and heard by the quick model; the fraction of the
-    // listening reported (0–1)
+    // the pieces of one track cut (they may be cut already) and measured for speech; the most spoken ones heard by the
+    // quick model, three at a time; the fraction of the listening reported (0–1)
     private static async Task<Heard> ListenAsync(
         string folder, string prefix, SpeechTools tools, IProcessRunner runner, SpeechTrack track, Task<(string?[] Waves, string? Problem)>? firstCut,
         Action<double, SpeechStage> report, CancellationToken cancellationToken)
     {
         var positions = Positions(track.Duration);
         var pieces = new List<SpeechPiece>();
-        string? problem = null;
+        report(0, SpeechStage.Cutting);
+        var (waves, problem) = firstCut is not null
+            ? await firstCut.ConfigureAwait(false)
+            : await CutAsync(folder, prefix, tools, runner, track.Path, track.AudioOrdinal, positions, 0, cancellationToken).ConfigureAwait(false);
+
+        // silence (or nothing after the end of a shorter film) is not given to whisper, nor music or singing
+        var spoken = new List<(TimeSpan At, string Wave, double Score)>();
+        for (var i = 0; i < positions.Count && i < waves.Length; i++)
+        {
+            if (waves[i] is not { } wave)
+            {
+                pieces.Add(new SpeechPiece(positions[i], null, 0));
+            }
+            else if (Loudness(wave) is not { } decibels || decibels < SilenceDecibels || SpeechOrMusic.OfWave(wave) is not { } measure)
+            {
+                pieces.Add(new SpeechPiece(positions[i], null, 0, Silent: true));
+            }
+            else
+            {
+                spoken.Add((positions[i], wave, measure.Score));
+            }
+        }
+
+        // the most spoken pieces first; music and singing never; speech only under loud music when nothing else speaks
+        var ranked = spoken.OrderByDescending(s => s.Score).ToList();
+        var speech = ranked.Where(s => s.Score >= SpeechOrMusic.Threshold).ToList();
+        var underMusic = speech.Count == 0;
+        if (underMusic)
+        {
+            speech = [.. ranked.Where(s => s.Score >= SpeechOrMusic.WithMusic).Take(HeardAtOnce)];
+        }
+
+        foreach (var music in ranked.Where(s => !speech.Contains(s)))
+        {
+            pieces.Add(new SpeechPiece(music.At, null, 0, Music: true));
+        }
+
+        var gauge = CutShare;
+        report(gauge, SpeechStage.Listening);
         (string Wave, double Probability)? clearest = null; // the surest Czech or Slovak piece, kept for the comparison
-        var gauge = 0.0;
+        var most = Math.Min(speech.Count, HeardAtOnce * Rounds.Length);
         for (var round = 0; round < Rounds.Length; round++)
         {
-            // the first three pieces at once; the two more only when three do not agree clearly
-            var batch = (round == 0 ? positions.Take(3) : positions.Skip(3)).ToList();
+            // the three most spoken pieces at once; three more only when they do not agree clearly
+            var batch = speech.Skip(round * HeardAtOnce).Take(Math.Min(HeardAtOnce, most - (round * HeardAtOnce))).ToList();
             if (batch.Count == 0 || (round > 0 && IsClear(pieces)))
             {
                 break;
             }
 
-            var (cutShare, hearShare) = Rounds[round];
-            report(gauge, SpeechStage.Cutting);
-            var (waves, cutProblem) = round == 0 && firstCut is not null
-                ? await firstCut.ConfigureAwait(false)
-                : await CutAsync(folder, prefix, tools, runner, track.Path, track.AudioOrdinal, batch, pieces.Count, cancellationToken).ConfigureAwait(false);
-            problem ??= cutProblem;
-            gauge += cutShare;
-            report(gauge, SpeechStage.Listening);
-
-            // silence (or nothing after the end of a shorter film) is not given to whisper
-            var loud = new List<string>();
-            var silent = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var wave in waves.OfType<string>())
-            {
-                if (Loudness(wave) is { } decibels && decibels >= SilenceDecibels)
-                {
-                    loud.Add(wave);
-                }
-                else
-                {
-                    silent.Add(wave);
-                }
-            }
-
             var start = gauge;
-            var (heard, hearProblem) = await HearAsync(tools, runner, folder, loud,
-                count => report(start + (hearShare * count / Math.Max(1, loud.Count)), SpeechStage.Listening), cancellationToken).ConfigureAwait(false);
+            var share = Rounds[round];
+            var (heard, hearProblem) = await HearAsync(tools, runner, folder, [.. batch.Select(b => b.Wave)],
+                count => report(start + (share * count / Math.Max(1, batch.Count)), SpeechStage.Listening), cancellationToken).ConfigureAwait(false);
             problem ??= hearProblem;
-            gauge = start + hearShare;
-            for (var i = 0; i < batch.Count; i++)
+            gauge = start + share;
+            foreach (var (at, wave, _) in batch)
             {
-                var wave = waves[i];
-                if (wave is null)
+                if (heard.TryGetValue(wave, out var detected))
                 {
-                    pieces.Add(new SpeechPiece(batch[i], null, 0));
-                }
-                else if (silent.Contains(wave))
-                {
-                    pieces.Add(new SpeechPiece(batch[i], null, 0, Silent: true));
-                }
-                else if (heard.TryGetValue(wave, out var detected))
-                {
-                    pieces.Add(new SpeechPiece(batch[i], detected.Language, detected.Probability));
+                    pieces.Add(new SpeechPiece(at, detected.Language, detected.Probability));
                     if (detected.Language is "cs" or "sk" && detected.Probability > (clearest?.Probability ?? 0))
                     {
                         clearest = (wave, detected.Probability);
@@ -418,7 +435,7 @@ public static partial class SpokenLanguage
                 }
                 else
                 {
-                    pieces.Add(new SpeechPiece(batch[i], null, 0));
+                    pieces.Add(new SpeechPiece(at, null, 0));
                 }
             }
 
@@ -426,14 +443,24 @@ public static partial class SpokenLanguage
         }
 
         report(1, SpeechStage.Listening);
-        return new Heard(pieces, problem, clearest?.Wave);
+        pieces.Sort((a, b) => a.At.CompareTo(b.At));
+        return new Heard(pieces, problem, clearest?.Wave, underMusic && speech.Count > 0);
     }
 
     // the vote of the pieces; nothing heard because of a tool: its complaint
-    private static SpokenLanguageResult Settle(Heard heard) =>
-        heard.Pieces.All(p => p is { Language: null, Silent: false }) && heard.Problem is not null
-            ? throw new SpeechException(CoreText.T("Reč sa nepodarilo spracovať: ") + heard.Problem)
-            : Decide(heard.Pieces);
+    private static SpokenLanguageResult Settle(Heard heard)
+    {
+        if (heard.Pieces.All(p => p is { Language: null, Silent: false, Music: false }) && heard.Problem is not null)
+        {
+            throw new SpeechException(CoreText.T("Reč sa nepodarilo spracovať: ") + heard.Problem);
+        }
+
+        // speech heard only under loud music: said with the result (it may be a song after all)
+        var decided = Decide(heard.Pieces);
+        return heard.UnderMusic && decided.Language is not null
+            ? decided with { Doubt = Join(CoreText.T("reč len pod hlasnou hudbou"), decided.Doubt) }
+            : decided;
+    }
 
     // Czech or Slovak – also when the pieces split between them: the piece to compare them on
     private static string? NeedsComparison(Heard heard, SpokenLanguageResult decided) =>
@@ -908,12 +935,12 @@ public static partial class SpokenLanguage
 
     private static string Join(string first, string? rest) => rest is null ? first : first + "; " + rest;
 
-    /// <summary>FFmpeg: 30 seconds of the audio track from the position, mono 16 kHz WAV (what whisper reads).</summary>
+    /// <summary>FFmpeg: 15 seconds of the audio track from the position, mono 16 kHz WAV (what whisper reads).</summary>
     public static IReadOnlyList<string> CutArguments(string path, int audioOrdinal, TimeSpan at, string wave) =>
         CutArguments(path, audioOrdinal, [at], [wave]);
 
     /// <summary>
-    /// FFmpeg: 30 seconds of the audio track from each position, each a mono 16 kHz WAV – in one run (the file opened
+    /// FFmpeg: 15 seconds of the audio track from each position, each a mono 16 kHz WAV – in one run (the file opened
     /// once for each position, read only around it).
     /// </summary>
     public static IReadOnlyList<string> CutArguments(string path, int audioOrdinal, IReadOnlyList<TimeSpan> positions, IReadOnlyList<string> waves)
@@ -970,7 +997,9 @@ public static partial class SpokenLanguage
         var sure = pieces.Where(p => p.Language is not null && p.Probability >= MinimumProbability).ToList();
         if (sure.Count == 0)
         {
-            var why = pieces.Count > 0 && pieces.All(p => p.Silent) ? CoreText.T("v úsekoch nie je reč (ticho)") : CoreText.T("reč sa nedala spoľahlivo rozpoznať (hudba alebo šum?)");
+            var why = pieces.Count > 0 && pieces.All(p => p.Silent) ? CoreText.T("v úsekoch nie je reč (ticho)")
+                : pieces.Count > 0 && pieces.All(p => p.Silent || p.Music) ? CoreText.T("v úsekoch je len hudba alebo spev, nie reč")
+                : CoreText.T("reč sa nedala spoľahlivo rozpoznať (hudba alebo šum?)");
             return new SpokenLanguageResult(null, 0, pieces, why);
         }
 
@@ -1022,7 +1051,7 @@ public static partial class SpokenLanguage
     }
 
     // the "data" chunk of a RIFF/WAVE file (FFmpeg writes "LIST" before it)
-    private static ReadOnlySpan<byte> DataChunk(ReadOnlySpan<byte> bytes)
+    internal static ReadOnlySpan<byte> DataChunk(ReadOnlySpan<byte> bytes)
     {
         if (bytes.Length < 12 || !bytes[..4].SequenceEqual("RIFF"u8) || !bytes.Slice(8, 4).SequenceEqual("WAVE"u8))
         {

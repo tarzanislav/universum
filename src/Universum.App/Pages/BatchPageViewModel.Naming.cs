@@ -775,8 +775,8 @@ public sealed partial class BatchPageViewModel
                                      (onlyFiles is null || u.Files.Any(onlyFiles.Contains));
         // owner, 9. 12. 2026: the series of a folder is looked up by itself too (before, only by hand through TMDB)
         var seriesGuess = _library is { Mixed: false, Kind: MediaKind.Series, Series: null, SeriesUnverified: false, SeriesSuggestion: { TmdbId: null } }
-                          && onlyFiles is null && _library.SeriesNameGuess is { } named
-            ? named
+                          && onlyFiles is null && _library.SeriesNameGuess is { } folderName
+            ? folderName
             : null;
         var automaticDecisions = _services.Profile.Automatic;
         if (automatic && pending.Count == 0 && seriesGuess is null && !(_library.Units?.Any(Unnamed) ?? false))
@@ -898,16 +898,16 @@ public sealed partial class BatchPageViewModel
 
             // the series of a folder (owner, 9. 12. 2026): named exactly and confirmed – used by itself; else the likeliest
             // waits for "Prijímam" (⚠); nothing found – the name from the folder stays suggested
-            if (seriesGuess is { } guess && _library is { Series: null } library)
+            if (seriesGuess is { } ofFolder && _library is { Series: null } library)
             {
                 seriesAsked++;
-                RunState = Loc.F("{0}: seriál {1}…", service, guess.Name);
-                var results = await titles.SearchTolerantAsync(MediaKind.Series, guess.Name, guess.Year, _tmdbCancellation.Token);
-                var (show, doubts) = results.Match(guess.Name, guess.Year);
+                RunState = Loc.F("{0}: seriál {1}…", service, ofFolder.Name);
+                var results = await titles.SearchTolerantAsync(MediaKind.Series, ofFolder.Name, ofFolder.Year, _tmdbCancellation.Token);
+                var (show, doubts) = results.Match(ofFolder.Name, ofFolder.Year);
                 if (show is not null && LibraryTitle(show, null).Title is { } info)
                 {
                     seriesFound++;
-                    if (doubts.Count == 0 && SeriesIsSure(results, guess.Name, guess.Year, show, automaticDecisions))
+                    if (doubts.Count == 0 && SeriesIsSure(results, ofFolder.Name, ofFolder.Year, show, automaticDecisions))
                     {
                         library.Series = info;
                         library.SeriesUnverified = false;
@@ -928,7 +928,7 @@ public sealed partial class BatchPageViewModel
             if (pending.Count == 0 && seriesGuess is not null)
             {
                 RunState = seriesFound == 0 ? Loc.F("{0}: seriál sa nenašiel – ostáva názov z priečinka (návrh).", service)
-                    : _library.Series is { } named ? Loc.F("{0}: seriál {1} – isté (presný názov, HISTRA nenamieta).", service, named.FolderName)
+                    : _library.Series is { } sureSeries ? Loc.F("{0}: seriál {1} – isté (presný názov, HISTRA nenamieta).", service, sureSeries.FolderName)
                     : Loc.F("{0}: seriál {1} – najpravdepodobnejší (⚠ {2}).", service, _library.SeriesSuggestion?.FolderName, _seriesNote);
                 return;
             }

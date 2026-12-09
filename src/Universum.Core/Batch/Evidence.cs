@@ -58,6 +58,9 @@ public sealed record LanguageEvidence(LanguageTag Language, Confidence Confidenc
     /// <summary>A doubtful suggestion: confirmed only by choosing the language at the track, never with the others at once.</summary>
     public bool NeedsOwnConfirmation { get; init; }
 
+    /// <summary>Where the speech was heard in this language (owner, 9. 12. 2026: ▶ in Prehľad plays 15 s from there), or null.</summary>
+    public TimeSpan? HeardAt { get; init; }
+
     /// <summary>Only high and confirmed evidence is used for writing; medium evidence is a suggestion.</summary>
     public bool IsUsable => Confidence >= Confidence.High;
 }

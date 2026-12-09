@@ -43,6 +43,7 @@ public static class SpeechTargets
             {
                 Detail = result.Doubt,
                 NeedsOwnConfirmation = result.NeedsOwnConfirmation,
+                HeardAt = result.Pieces.Where(p => p.Language == code && !p.Music).OrderByDescending(p => p.Probability).Select(p => (TimeSpan?)p.At).FirstOrDefault(),
             };
 
     /// <summary>The speech was heard surely: two or more pieces, all alike, no doubt.</summary>

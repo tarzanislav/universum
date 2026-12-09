@@ -112,6 +112,7 @@ public sealed partial class BatchPageViewModel
         OnPropertyChanged(nameof(KeepAllSubtitles));
         OnPropertyChanged(nameof(CanKeepAllSubtitles));
         OnPropertyChanged(nameof(ChaptersNote));
+        RefreshOverview();
         RefreshCommands();
     }
 

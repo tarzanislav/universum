@@ -133,6 +133,12 @@ public sealed class AppSettings
     /// </summary>
     public Core.Rules.AutomaticDecisions AutomaticDecisions { get; set; } = Core.Rules.AutomaticDecisions.Balanced;
 
+    /// <summary>
+    /// TEST: staré rozloženie (owner, 9. 12. 2026) – Hromadné spracovanie in the window as it was, with the old decisions
+    /// (everything a suggestion); off (the default) – Prehľad with Prijímam a spustiť. Removed when the new layout proves itself.
+    /// </summary>
+    public bool OldBatchLayout { get; set; }
+
     /// <summary>Poznámky: a link of TMDB shown by the name of its film or series (owner, 7. 11. 2026: Meno namiesto linku).</summary>
     public bool NoteLinkNames { get; set; }
 

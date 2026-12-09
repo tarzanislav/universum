@@ -71,6 +71,8 @@ public sealed partial class BatchPageViewModel : ObservableObject
     public BatchPageViewModel(AppServices services)
     {
         _services = services;
+        // TEST: staré rozloženie – the layout chosen in Nastavenia
+        services.BatchLayoutChanged += OnLayoutChanged;
         Groups.CollectionChanged += (_, _) => SortGroups();
         ChooseFolderCommand = new RelayCommand(ChooseFolder, () => !Busy);
         ClearCommand = new RelayCommand(Clear, () => !Busy && !IsRunning);
@@ -290,6 +292,7 @@ public sealed partial class BatchPageViewModel : ObservableObject
         FileRows.Clear();
         Groups.Clear();
         Simulation = "";
+        RefreshOverview();
         SummaryIsWarning = false;
         Summary = Loc.T("Fronta je prázdna – vyberte priečinok a dajte Analyzovať, alebo pošlite epizódy z Noviniek.");
         OnPropertyChanged(nameof(SeriesTitle));
@@ -647,6 +650,8 @@ public sealed partial class BatchPageViewModel : ObservableObject
                 _services.Settings.Save();
                 OnPropertyChanged();
                 OnPropertyChanged(nameof(PanelsText));
+                OnPropertyChanged(nameof(ShowPanelsHere));
+                OnPropertyChanged(nameof(ShowsHiddenPanelsNote));
             }
         }
     }
@@ -884,6 +889,9 @@ public sealed partial class BatchPageViewModel : ObservableObject
         {
             command.NotifyCanExecuteChanged();
         }
+
+        _acceptAndRun?.NotifyCanExecuteChanged();
+        _acceptAll?.NotifyCanExecuteChanged();
     }
 }
 

@@ -561,6 +561,12 @@ public sealed class BatchTests
         Assert.True(items.All(i => !i.Reasons.Any(r => r.Kind == ReviewReasonKind.KindNotConfirmed) || Paths.Same(i.File.Path, unsorted)),
             "the sorted kinds need no confirmation");
 
+        // owner, 9. 12. 2026: Prehľad – the most probable title of a series and kind of an unsorted file (⚠)
+        var overview = BatchOverview.Of(items, job);
+        Assert.True(overview.Any(e => e is { State: OverviewState.Probable, Topic: OverviewTopic.Title, Detail: "Vymyslená rieka (2021)" } && Paths.Same(e.Item.File.Path, river[2])),
+            "the series by its folder, most probable");
+        Assert.True(overview.Any(e => e is { State: OverviewState.Probable, Topic: OverviewTopic.NotSorted } && Paths.Same(e.Item.File.Path, unsorted)), "the kind of an unsorted file");
+
         var riverGroup = split.Groups.First(g => g.Files.Any(f => Paths.Same(f.Path, river[0])));
         job.AcceptAll(riverGroup.Files.Select(f => f.Path).ToList());
         items = BatchPlanner.Plan(split, BatchTemplate.RulesOnly, library: job);
@@ -621,6 +627,41 @@ public sealed class BatchTests
         Assert.Equal("cs", items[0].Target.Tracks.Single(t => t.Type == TrackType.Audio).Language.Primary, "the doubtful suggestion taken");
         Assert.True(items[1].Target.Tracks.Single(t => t.Type == TrackType.Video).TrackId == 1, "the larger picture stays");
         Assert.True(items[2].Status != BatchStatus.NeedsReview, "a file without sound is processed as it is");
+    }
+
+    [Test]
+    public void PrehladSaysWhatIsSureProbableAndWaiting()
+    {
+        static MediaTrack Video(int id, string size) => new() { Id = id, Number = id + 1, Type = TrackType.Video, CodecId = "V_MPEG4/ISO/AVC", PixelDimensions = size, Language = LanguageTag.Undetermined };
+        static MediaTrack Audio(int id, string language = "und") => new() { Id = id, Number = id + 1, Type = TrackType.Audio, CodecId = "A_AC3", Language = LanguageTag.FromCode(language) };
+        static MediaTrack Text(int id) => new() { Id = id, Number = id + 1, Type = TrackType.Subtitles, CodecId = "S_TEXT/UTF8", Language = LanguageTag.Undetermined };
+        static BatchGroup Group(string name, int index, params MediaTrack[] tracks)
+        {
+            var group = new BatchGroup(name, index);
+            group.Files.Add(new MediaFile { Path = name + ".mkv", ContainerType = "Matroska", Tracks = tracks });
+            return group;
+        }
+
+        var audio = new SlotKey(TrackType.Audio, 0);
+        var heard = Group("heard", 0, Video(0, "1920x1080"), Audio(1), Text(2));
+        heard.SuggestForFile("heard.mkv", audio, new LanguageEvidence(LanguageTag.FromCode("cs"), Confidence.High, EvidenceSource.Speech) { HeardAt = TimeSpan.FromMinutes(12) });
+        var probable = Group("probable", 1, Video(0, "1920x1080"), Audio(1));
+        probable.Suggestions[audio] = new LanguageEvidence(LanguageTag.FromCode("en"), Confidence.Medium, EvidenceSource.Speech);
+        var pictures = Group("pictures", 2, Video(0, "720x576"), Video(1, "1920x1080"), Audio(2, "cs"));
+        var silent = Group("silent", 3, Video(0, "1920x1080"));
+        var named = Group("named", 4, Video(0, "1920x1080"), Audio(1, "cs"));
+        var items = BatchPlanner.Plan(new BatchAnalysis("/", false, [heard, probable, pictures, silent, named], [], []), BatchTemplate.RulesOnly);
+
+        var overview = BatchOverview.Of(items, library: null);
+        string Of(string file) => string.Join(", ", overview.Where(e => e.Item.File.Path == file + ".mkv").Select(e => $"{e.State} {e.Topic}{(e.Slot is { } s ? " " + s : "")}"));
+        Assert.Equal("Sure Language Audio 1, Waiting LanguageUnknown Subtitles 1", Of("heard"), "the speech heard surely; subtitles nothing tells");
+        Assert.True(overview.First(e => e.Item.File.Path == "heard.mkv").Evidence?.HeardAt == TimeSpan.FromMinutes(12), "where it was heard (▶)");
+        Assert.Equal("Probable Language Audio 1", Of("probable"), "the most probable");
+        Assert.Equal("Probable Pictures Video 2", Of("pictures"), "the larger picture stays");
+        Assert.Equal("1920x1080", overview.Single(e => e.Topic == OverviewTopic.Pictures).Detail);
+        Assert.Equal("Probable NoAudio", Of("silent"));
+        Assert.Equal("", Of("named"), "what the file says itself is not listed");
+        Assert.True(BatchOverview.Waiting(overview) is [{ File.Path: "heard.mkv" }], "only the file with nothing to choose waits");
     }
 
     [Test]

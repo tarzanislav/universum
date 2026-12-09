@@ -604,6 +604,54 @@ public sealed class SettingsPageViewModel : ObservableObject
     /// </summary>
     public bool KeepMp4 { get => _services.KeepMp4; set => _services.KeepMp4 = value; }
 
+    /// <summary>
+    /// Automatické rozhodovanie of Hromadné spracovanie (owner, 9. 12. 2026): Vyvážené (the default) – what is sure is used
+    /// by itself, the most probable waits for Prijímam; Plné – the most probable too; Opatrné – everything a suggestion.
+    /// Saved at once.
+    /// </summary>
+    public bool AutomaticBalanced
+    {
+        get => Automatic == Core.Rules.AutomaticDecisions.Balanced;
+        set => SetAutomatic(value, Core.Rules.AutomaticDecisions.Balanced);
+    }
+
+    public bool AutomaticFull
+    {
+        get => Automatic == Core.Rules.AutomaticDecisions.Full;
+        set => SetAutomatic(value, Core.Rules.AutomaticDecisions.Full);
+    }
+
+    public bool AutomaticCareful
+    {
+        get => Automatic == Core.Rules.AutomaticDecisions.Careful;
+        set => SetAutomatic(value, Core.Rules.AutomaticDecisions.Careful);
+    }
+
+    private Core.Rules.AutomaticDecisions Automatic => _services.Settings.AutomaticDecisions;
+
+    private void SetAutomatic(bool chosen, Core.Rules.AutomaticDecisions automatic)
+    {
+        if (chosen && automatic != _services.Settings.AutomaticDecisions)
+        {
+            _services.Settings.AutomaticDecisions = automatic;
+            _services.Settings.Save();
+            OnPropertyChanged(nameof(AutomaticBalanced));
+            OnPropertyChanged(nameof(AutomaticFull));
+            OnPropertyChanged(nameof(AutomaticCareful));
+        }
+    }
+
+    /// <summary>TEST: staré rozloženie (owner, 9. 12. 2026) – Hromadné spracovanie in the window as it was, saved at once.</summary>
+    public bool OldBatchLayout
+    {
+        get => _services.OldBatchLayout;
+        set
+        {
+            _services.OldBatchLayout = value;
+            OnPropertyChanged();
+        }
+    }
+
     /// <summary>Zásobník TMDB: UNIVERSUM's script in the browser may send films and series (saved at once, the receiver follows).</summary>
     /// <summary>Episodes into the Zásobník TMDB with S01E03 (owner, 8. 11. 2026: off for now).</summary>
     public bool TmdbTrayEpisodes

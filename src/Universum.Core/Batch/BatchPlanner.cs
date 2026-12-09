@@ -382,7 +382,7 @@ public static class BatchPlanner
                 SlotKey.Videos(item.File).Where(v => !item.Group.Decisions.Removed.Contains(v.Key)).ToList() is { Count: > 1 } videos)
             {
                 // the largest picture (more pixels; the first of equal ones) is the film
-                var kept = videos.OrderByDescending(v => Pixels(v.Track)).First().Key;
+                var kept = videos.OrderByDescending(v => BatchOverview.Pixels(v.Track)).First().Key;
                 foreach (var (key, _) in videos.Where(v => v.Key != kept))
                 {
                     item.Group.Decisions.Removed.Add(key);
@@ -397,9 +397,6 @@ public static class BatchPlanner
         }
 
         return taken;
-
-        static long Pixels(MediaTrack track) =>
-            track.PixelDimensions?.Split('x') is [var w, var h] && long.TryParse(w, out var width) && long.TryParse(h, out var height) ? width * height : 0;
     }
 
     /// <summary>

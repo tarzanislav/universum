@@ -81,6 +81,45 @@ public sealed class TmdbTrayService : ObservableObject
 
     private (string? Series, string? Films, IReadOnlyList<TmdbTrayEntry> List)? _entries;
 
+    /// <summary>
+    /// The titles of the Zásobník TMDB of a kind with all their names (owner, 9. 12. 2026: "najprv pozrie do Zásobníka TMDB, až potom inam – HISTRA, TMDB"): from TMDB the
+    /// English and the original name and the translations (cached), with the name the tray shows; without TMDB the name
+    /// and year of the tray alone. Episodes count as their series.
+    /// </summary>
+    public async Task<IReadOnlyList<TmdbTitle>> TitlesAsync(TitleSearch titles, MediaKind kind, CancellationToken cancellationToken = default)
+    {
+        var list = new List<TmdbTitle>();
+        foreach (var entry in Entries.Where(e => e.Kind == kind).Select(e => e.WithoutEpisode()).DistinctBy(e => e.Id))
+        {
+            var shown = entry.Name is { } name ? TitleGuess.FromName(name, kind) : null;
+            TmdbTitle? title = null;
+            if (titles.Tmdb is { } tmdb)
+            {
+                try
+                {
+                    if (await tmdb.GetAsync(kind, entry.Id, cancellationToken) is { } details)
+                    {
+                        var others = await tmdb.OtherTitlesAsync(kind, entry.Id, cancellationToken);
+                        title = details with { OtherTitles = shown is null ? others : [.. others, shown.Name], OtherTitlesRead = true };
+                    }
+                }
+                catch (TitleServiceException)
+                {
+                    // TMDB could not be asked: the name the tray shows
+                }
+            }
+
+            title ??= shown is null ? null : new TmdbTitle(kind, entry.Id, shown.Name, shown.Name, null, shown.Year, []);
+            if (title is not null)
+            {
+                list.Add(title);
+            }
+        }
+
+        TmdbPicker.TrySaveCache(titles);
+        return list;
+    }
+
     /// <summary>The name of the note of a kind: "Zásobník seriálov TMDB", "Zásobník filmov TMDB".</summary>
     public static string NoteTitle(MediaKind kind) => kind == MediaKind.Series ? Loc.T("Zásobník seriálov TMDB") : Loc.T("Zásobník filmov TMDB");
 

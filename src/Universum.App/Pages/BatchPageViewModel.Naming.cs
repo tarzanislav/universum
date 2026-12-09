@@ -649,45 +649,6 @@ public sealed partial class BatchPageViewModel
         return (named, Loc.F("TMDB nemá anglický názov – použitý je „{0}“ s TMDB ID {1}; ak treba, opravte názov (ID ostane).", named.Name, title.Id));
     }
 
-    /// <summary>
-    /// The titles of the Zásobník TMDB of a kind with all their names (owner, 9. 12. 2026: looked up first): from TMDB the
-    /// English and the original name and the translations (cached), with the name the tray shows; without TMDB the name
-    /// and year of the tray alone. Episodes count as their series.
-    /// </summary>
-    private async Task<IReadOnlyList<TmdbTitle>> TrayTitlesAsync(TitleSearch titles, MediaKind kind, CancellationToken cancellationToken)
-    {
-        var list = new List<TmdbTitle>();
-        foreach (var entry in _services.TmdbTray.Entries.Where(e => e.Kind == kind).Select(e => e.WithoutEpisode()).DistinctBy(e => e.Id))
-        {
-            var shown = entry.Name is { } name ? TitleGuess.FromName(name, kind) : null;
-            TmdbTitle? title = null;
-            if (titles.Tmdb is { } tmdb)
-            {
-                try
-                {
-                    if (await tmdb.GetAsync(kind, entry.Id, cancellationToken) is { } details)
-                    {
-                        var others = await tmdb.OtherTitlesAsync(kind, entry.Id, cancellationToken);
-                        title = details with { OtherTitles = shown is null ? others : [.. others, shown.Name], OtherTitlesRead = true };
-                    }
-                }
-                catch (TmdbException)
-                {
-                    // TMDB could not be asked: the name the tray shows
-                }
-            }
-
-            title ??= shown is null ? null : new TmdbTitle(kind, entry.Id, shown.Name, shown.Name, null, shown.Year, []);
-            if (title is not null)
-            {
-                list.Add(title);
-            }
-        }
-
-        TmdbPicker.TrySaveCache(titles);
-        return list;
-    }
-
     // owner, 9. 12. 2026: a series is sure when it is the only one of that name (and year, unless the search had to loosen
     // it) and HISTRA does not speak against it – and the decisions are not careful
     private static bool SeriesIsSure(TitleResults results, string name, int? year, TmdbTitle show, AutomaticDecisions automatic) =>
@@ -835,9 +796,9 @@ public sealed partial class BatchPageViewModel
         {
             // owner, 9. 12. 2026: the Zásobník TMDB first – the films and series put there before processing
             RunState = Loc.T("Zásobník TMDB…");
-            var trayFilms = pending.Count > 0 ? await TrayTitlesAsync(titles, MediaKind.Movie, _tmdbCancellation.Token) : [];
+            var trayFilms = pending.Count > 0 ? await _services.TmdbTray.TitlesAsync(titles, MediaKind.Movie, _tmdbCancellation.Token) : [];
             var traySeries = seriesGuess is not null || (_library.Units?.Any(Unnamed) ?? false)
-                ? await TrayTitlesAsync(titles, MediaKind.Series, _tmdbCancellation.Token)
+                ? await _services.TmdbTray.TitlesAsync(titles, MediaKind.Series, _tmdbCancellation.Token)
                 : [];
             foreach (var (path, guess) in pending)
             {

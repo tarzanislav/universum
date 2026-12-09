@@ -175,6 +175,29 @@ public sealed class TmdbPicker : ObservableObject
         titles.Waiting += OnWaiting;
         try
         {
+            // owner, 9. 12. 2026: the Zásobník TMDB first, only then HISTRA and TMDB – a title put there before processing is
+            // taken when it is named so (with the year); one named a little otherwise is offered first in the list
+            TmdbTitle? fromTray = null;
+            if (TitleGuess.ParseTmdb(text) is null && TitleGuess.Typed(_kind(), text) is { } trayAsked &&
+                TmdbTray.Find(await _services.TmdbTray.TitlesAsync(titles, _kind()), _kind(), trayAsked.Name, trayAsked.Year) is { } inTray)
+            {
+                if (version != _version)
+                {
+                    return;
+                }
+
+                if (inTray.Sure)
+                {
+                    _found = new TitleResults([inTray.Title], Loc.T("Zásobník TMDB"));
+                    Results.Add(inTray.Title);
+                    Message = Loc.F("Zo Zásobníka TMDB: {0}.", inTray.Title.Display);
+                    Selected = inTray.Title;
+                    return;
+                }
+
+                fromTray = inTray.Title;
+            }
+
             var found = await titles.FindAsync(_kind(), text);
 
             // the name may be written with a mistake (a file's name): without the year, then shortened – only to choose from
@@ -205,6 +228,17 @@ public sealed class TmdbPicker : ObservableObject
                 Results.Insert(0, best);
             }
 
+            // a title of the tray named a little otherwise: first in the list, to be chosen by the user
+            if (fromTray is not null && best is null)
+            {
+                if (Results.FirstOrDefault(r => r.Kind == fromTray.Kind && r.Id == fromTray.Id) is { } same)
+                {
+                    Results.Remove(same);
+                }
+
+                Results.Insert(0, fromTray);
+            }
+
             var fromTmdb = found.Source == "TMDB";
             var many = fromTmdb ? Loc.F("TMDB našlo {0} titulov", results.Count) : Loc.F("Katalóg HISTRA našiel {0} titulov", results.Count);
             // chosen by its name and year (also a translation), by its name a year off (the release here), or by HISTRA
@@ -224,8 +258,13 @@ public sealed class TmdbPicker : ObservableObject
                 _ => Join(many + Loc.T(" – vyberte správny."), found.Note),
             };
 
+            if (fromTray is not null && best is null)
+            {
+                Message = Join(Loc.F("V Zásobníku TMDB je podobný titul: {0} – je prvý v zozname, vyberte ho, ak je správny.", fromTray.Display), Message);
+            }
+
             // found nowhere: the suggestion in the field (from the file's name, or typed) waits for confirmation
-            if (found.FoundNowhere && text.Trim().Length > 0)
+            if (found.FoundNowhere && text.Trim().Length > 0 && fromTray is null)
             {
                 var nobody = found.TmdbProblem is { } problem ? problem + Loc.T(" Katalóg HISTRA titul nenašiel")
                     : titles.Tmdb is not null ? Loc.T("TMDB ani HISTRA titul nenašli")

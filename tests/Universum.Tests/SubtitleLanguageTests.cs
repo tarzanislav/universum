@@ -206,6 +206,24 @@ public sealed class SubtitleLanguageTests
     }
 
     [Test]
+    public async Task SubtitlesWithoutALanguageAreReadWholeWhenThePartsDoNotTell()
+    {
+        // owner, 9. 12. 2026: the language of subtitles without one must be certain – the parts say little (no letters of
+        // Czech or Slovak), so the track is read whole by one run of FFmpeg
+        var installation = await TestData.RequireMkvToolNixAsync();
+        var file = await new MkvMergeInspector(installation, new ProcessRunner()).InspectAsync(TestData.Media("en-und-cz-forced.mkv"));
+        var ffmpeg = Path.Combine(Path.GetTempPath(), "UNIVERSUM-tests", "ffmpeg-fake");
+        Directory.CreateDirectory(Path.GetDirectoryName(ffmpeg)!);
+        await File.WriteAllTextAsync(ffmpeg, "");
+        var runner = new PartRunner { Parts = "1\n00:00:01,000 --> 00:00:02,000\nOK.\n\n" };
+        var found = await SubtitleText.DetectAsync(installation, runner, ffmpeg, file);
+        var unknown = file.TracksOf(TrackType.Subtitles).First(t => t.Language.IsUndetermined);
+        var whole = runner.Calls.Where(c => !c.Arguments.Contains("-ss")).ToList();
+        Assert.True(whole.Count == 1 && whole[0].Background && whole[0].Arguments.Count(a => a == "-map") == 1, "one run of FFmpeg for the whole track without a language: " + whole.Count);
+        Assert.True(found.TryGetValue(unknown.Id, out var result) && result is { Language: "cs", Certain: true }, "certain from the whole text: " + result);
+    }
+
+    [Test]
     public async Task RealFFmpegReadsTheParts()
     {
         var ffmpeg = (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator)
@@ -232,6 +250,9 @@ public sealed class SubtitleLanguageTests
     {
         public List<ProcessRequest> Calls { get; } = [];
 
+        /// <summary>What a part says (the whole track is always Czech); Czech when not given.</summary>
+        public string? Parts { get; init; }
+
         public async Task<ProcessResult> RunAsync(ProcessRequest request, CancellationToken cancellationToken = default)
         {
             Calls.Add(request);
@@ -239,7 +260,8 @@ public sealed class SubtitleLanguageTests
             {
                 if (request.Arguments[i] == "-f" && request.Arguments[i + 1] == "srt")
                 {
-                    await File.WriteAllTextAsync(request.Arguments[i + 2], "1\n00:00:01,000 --> 00:00:02,000\nŘekl jsem ti, že se vrátím.\n\n", cancellationToken);
+                    await File.WriteAllTextAsync(request.Arguments[i + 2],
+                        Parts is { } part && request.Arguments.Contains("-ss") ? part : "1\n00:00:01,000 --> 00:00:02,000\nŘekl jsem ti, že se vrátím. Je to tak.\n\n", cancellationToken);
                 }
             }
 

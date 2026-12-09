@@ -3557,6 +3557,8 @@ internal static class Translations
         ["opravené podľa reči – v súbore bolo {0}"] = "opraveno podle řeči – v souboru bylo {0}",
         ["Jazyk zapísaný v súbore overený rečou: {0}, opravený: {1}."] = "Jazyk zapsaný v souboru ověřen řečí: {0}, opraven: {1}.",
         ["{0} – {1}: v súbore {2}, reč {3}"] = "{0} – {1}: v souboru {2}, řeč {3}",
+        ["úplné titulky – „Forced“ v súbore nesedí ({0})"] = "úplné titulky – „Forced“ v souboru nesedí ({0})",
+        ["{0} kB textu"] = "{0} kB textu",
     };
 
     public static readonly IReadOnlyDictionary<string, string> English = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -7110,5 +7112,7 @@ internal static class Translations
         ["opravené podľa reči – v súbore bolo {0}"] = "corrected by the speech – the file said {0}",
         ["Jazyk zapísaný v súbore overený rečou: {0}, opravený: {1}."] = "Language written in the file checked by the speech: {0}, corrected: {1}.",
         ["{0} – {1}: v súbore {2}, reč {3}"] = "{0} – {1}: file {2}, speech {3}",
+        ["úplné titulky – „Forced“ v súbore nesedí ({0})"] = "full subtitles – “Forced” in the file is wrong ({0})",
+        ["{0} kB textu"] = "{0} kB of text",
     };
 }

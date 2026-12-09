@@ -1378,6 +1378,31 @@
                                 </StackPanel>
                             </DockPanel>
 
+                            <!-- owner, 9. 12. 2026: Overiť výsledok – the results written with a most probable decision: ▶ in the player, Opraviť -->
+                            <TextBlock Text="{Binding VerifyHeader}" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" Margin="0,16,0,4"
+                                       Visibility="{Binding HasVerify, Converter={StaticResource BoolToVisibility}}" />
+                            <ItemsControl ItemsSource="{Binding VerifyCards}" Focusable="False" Visibility="{Binding HasVerify, Converter={StaticResource BoolToVisibility}}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate DataType="{x:Type pages:VerifyCard}">
+                                        <Border Style="{StaticResource Card}" Padding="12,8" Margin="0,0,0,6">
+                                            <DockPanel>
+                                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                                    <Button Content="{loc:T '▶ Prehrať'}" Command="{Binding Data.PreviewResultCommand, Source={StaticResource BatchPage}}" CommandParameter="{Binding}"
+                                                            Padding="10,3" Margin="0,0,6,0"
+                                                            ToolTip="{loc:T 'Otvorí výsledok v prehrávači UNIVERSUM – zvukové stopy a titulky prepnete a overíte jazyk'}" />
+                                                    <Button Content="{loc:T 'Opraviť'}" Command="{Binding Data.FixCommand, Source={StaticResource BatchPage}}" CommandParameter="{Binding}" Padding="10,3"
+                                                            ToolTip="{loc:T 'Revízia: rozhodnutie zmeníte v Podrobnostiach a súbor sa zapíše znova (doterajší výsledok pôjde do Koša až po overení novej verzie). Keď originál už nie je, otvorí výsledok v Editácii hlavičky.'}" />
+                                                </StackPanel>
+                                                <StackPanel Margin="0,0,12,0">
+                                                    <TextBlock Text="{Binding Text}" FontWeight="SemiBold" TextWrapping="Wrap" ToolTip="{Binding Result}" />
+                                                    <TextBlock Text="{Binding Why}" Style="{StaticResource Hint}" TextWrapping="Wrap" />
+                                                </StackPanel>
+                                            </DockPanel>
+                                        </Border>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+
                             <!-- ⚠ the most probable: chosen already, taken by Prijímam; alike decisions of several files in one card -->
                             <TextBlock Text="{Binding ProbableHeader}" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource SystemFillColorCautionBrush}" Margin="0,16,0,4"
                                        Visibility="{Binding HasProbable, Converter={StaticResource BoolToVisibility}}" />

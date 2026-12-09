@@ -162,6 +162,8 @@ public sealed partial class BatchPageViewModel
             return 0;
         }
 
+        // Overiť výsledok lists them after the run
+        RememberProbable();
         var taken = _library?.AcceptMostProbable([.. _analysis.Groups.SelectMany(g => g.Files).Select(f => f.Path)]) ?? 0;
         Replan();
         // with the titles and episodes taken, the questions of the episodes come (TMDB does not know one, the same twice)

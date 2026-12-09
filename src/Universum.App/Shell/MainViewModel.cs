@@ -34,6 +34,12 @@ public sealed class MainViewModel : ObservableObject
         Batch = new BatchPageViewModel(services);
         Settings = new SettingsPageViewModel(services);
         HeaderEditor = new HeaderEditorPageViewModel(services);
+        // owner, 9. 12. 2026: Overiť výsledok – a result whose original is gone is corrected in Editácia hlavičky
+        Batch.OpenInHeaderEditor = async path =>
+        {
+            Open(HeaderEditor);
+            await HeaderEditor.LoadAsync(path);
+        };
         Mux = new MultiplexerPageViewModel(services);
         Chapters = new ChaptersPageViewModel(services);
         Subtitles = new SubtitlesPageViewModel(services);

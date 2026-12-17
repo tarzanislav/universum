@@ -12,6 +12,19 @@ namespace Universum.Tests;
 public sealed class TmdbTrayTests
 {
     [Test]
+    public void TheCsfdTrayIsAListOfTheTitlesClicked()
+    {
+        // owner, 17. 12. 2026: Zásobník ČSFD – "[Názov (rok)](odkaz)" per title, by the alphabet, the own lines first
+        static CsfdPage Page(int id, string name, int year) => new(id, null, new TabTitle(name, year, MediaKind.Movie));
+        var note = CsfdTray.Add("moja poznámka", Page(12345, "Vymyslený film", 2026));
+        note = CsfdTray.Add(note, Page(678, "Ďalší vymyslený film", 2024));
+        Assert.Equal("moja poznámka\n[Ďalší vymyslený film (2024)](https://www.csfd.cz/film/678/)\n[Vymyslený film (2026)](https://www.csfd.cz/film/12345/)", note);
+        note = CsfdTray.Add(note, Page(12345, "Vymyslený film", 2025));
+        Assert.True(CsfdTray.Read(note) is [678, 12345] && note.Contains("(2025)", StringComparison.Ordinal) && !note.Contains("(2026)", StringComparison.Ordinal), "the same title once, renamed");
+        Assert.True(CsfdTray.IsNote(CsfdTray.NoteUid) && !TmdbTray.IsNote(CsfdTray.NoteUid), "a note of its own");
+    }
+
+    [Test]
     public void TheTrayIsAskedFirst()
     {
         // owner, 9. 12. 2026: the titles put into the tray before processing are found first – by any of their names
@@ -366,7 +379,8 @@ public sealed class TmdbTrayTests
         var film = """{"u":"https://www.csfd.cz/film/12345-vymysleny-film/","t":"Vymyslený film (2026) | ČSFD.cz","m":"tt0000001","a":true,"o":"Invented  Film","g":"Komedie / Drama","c":"Česko","p":"Vymyslený   dej."}""";
         Assert.Equal("HTTP/1.1 202", await Post("/csfd", film), "by itself while not gathering: answered");
         automatic = true;
-        Assert.Equal("HTTP/1.1 202", await Post("/csfd", film), "by itself while gathering");
+        Assert.Equal("HTTP/1.1 202", await Post("/csfd", film), "by itself while gathering – not taken (owner, 17. 12. 2026)");
+        Assert.Equal("HTTP/1.1 202", await Post("/csfd", film.Replace("\"a\":true", "\"a\":false", StringComparison.Ordinal)), "the click on Do UNIVERSUM");
         Assert.Equal("HTTP/1.1 422", await Post("/csfd", """{"u":"https://evil.example/film/1"}"""), "no ČSFD page");
         Assert.Equal("HTTP/1.1 202", await Post("/poster",
             """{"u":"https://www.csfd.cz/film/12345-vymysleny-film/","i":"//image.pmgstatic.com/cache/resized/w420/files/images/film/posters/1/2/12_ab.jpg","a":false}"""), "a poster");
@@ -378,7 +392,7 @@ public sealed class TmdbTrayTests
 
         lock (pages)
         {
-            Assert.True(pages is [{ Page.CsfdId: 12345, Page.Imdb: "tt0000001", ByItself: true }], "one page taken (the first came while not gathering)");
+            Assert.True(pages is [{ Page.CsfdId: 12345, Page.Imdb: "tt0000001", ByItself: false }], "only the page clicked taken (owner, 17. 12. 2026: ČSFD never by itself)");
             Assert.True(pages[0].Page is { Original: "Invented Film", Genres: "Komedie / Drama", Countries: "Česko", Plot: "Vymyslený dej." }, "what the page says of its title (22. 11. 2026)");
         }
 

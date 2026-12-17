@@ -61,7 +61,7 @@ public sealed class NoteCard
     public bool CanPin => !InBin && Record is not null;
 
     /// <summary>The card can go to the bin – not in the bin already, and no note of the system (owner, 14. 11. 2026).</summary>
-    public bool CanDelete => !InBin && !IsTray;
+    public bool CanDelete => !InBin && !IsTray && !CsfdTray.IsNote(Record?.Uid);
 
     /// <summary>The record; null for the note of a title.</summary>
     public AgendaItem? Record { get; init; }
@@ -476,7 +476,7 @@ public sealed class NotesPageViewModel : ObservableObject
     }
 
     private static int WidthOf(AgendaItem item) =>
-        Math.Clamp(item.Note?.Width ?? (TmdbTray.IsNote(item.Uid) ? 2 : 0), 0, CardWidths.Length - 1);
+        Math.Clamp(item.Note?.Width ?? (TmdbTray.IsNote(item.Uid) || CsfdTray.IsNote(item.Uid) ? 2 : 0), 0, CardWidths.Length - 1);
 
     private void Widen(AgendaItem item)
     {
@@ -679,12 +679,13 @@ public sealed class NotesPageViewModel : ObservableObject
             var wanted = Words.Normalize(Filter);
             var shown = cards.Where(c => (Tag == AllTags || c.Card.Record?.Tags.Contains(Tag, StringComparer.CurrentCultureIgnoreCase) == true) &&
                                          (wanted.Length == 0 || Words.Normalize(c.Card.Title + " " + c.Card.Text + " " + c.Card.Tags).Contains(wanted, StringComparison.Ordinal)));
-            // owner, 14. 11. 2026: the Zásobník seriálov TMDB on top, the Zásobník filmov TMDB under it, then the pinned notes
+            // owner, 14. 11. 2026: the Zásobník seriálov TMDB on top, the Zásobník filmov TMDB under it, then (17. 12. 2026) the
+            // Zásobník ČSFD, then the pinned notes
             var ordered = shown.OrderBy(c => TmdbTray.KindOfNote(c.Card.IsTray ? c.Card.Record?.Uid : null) switch
                 {
                     MediaKind.Series => 0,
                     MediaKind.Movie => 1,
-                    _ => 2,
+                    _ => !c.Card.InBin && CsfdTray.IsNote(c.Card.Record?.Uid) ? 2 : 3,
                 })
                 .ThenByDescending(c => c.Card.Pinned);
             ordered = Sort.Value switch
@@ -760,8 +761,8 @@ public sealed class NotesPageViewModel : ObservableObject
             PinCommand = new RelayCommand(() => Pin(item)),
             DeleteCommand = new RelayCommand(() =>
             {
-                // the notes of the tray are notes of the system (owner, 14. 11. 2026): emptied, never deleted
-                if (TmdbTray.IsNote(item.Uid))
+                // the notes of the tray are notes of the system (owner, 14. 11. 2026; Zásobník ČSFD 17. 12. 2026): never deleted
+                if (TmdbTray.IsNote(item.Uid) || CsfdTray.IsNote(item.Uid))
                 {
                     return;
                 }

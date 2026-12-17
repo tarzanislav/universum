@@ -411,10 +411,10 @@ public static partial class TmdbTray
         return null;
     }
 
-    private static bool IsCsfdHost(string host) => host is "www.csfd.cz" or "csfd.cz" or "www.csfd.sk" or "csfd.sk";
+    internal static bool IsCsfdHost(string host) => host is "www.csfd.cz" or "csfd.cz" or "www.csfd.sk" or "csfd.sk";
 
     [GeneratedRegex(@"^/film/(?<id>\d{1,9})(-[^/]*)?(/|$)", RegexOptions.CultureInvariant)]
-    private static partial Regex CsfdFilm();
+    internal static partial Regex CsfdFilm();
 
     [GeneratedRegex(@"^tt\d{5,10}$", RegexOptions.CultureInvariant)]
     private static partial Regex ImdbId();

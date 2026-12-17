@@ -173,7 +173,8 @@ public sealed class TmdbTrayListener : IDisposable
 
             var csfd = found with { Original = about.Original, Genres = about.Genres, Countries = about.Countries, Plot = about.Plot };
 
-            return sentByItself && !_automatic() ? (202, "text/plain", "") : Later(() => _csfd(csfd, sentByItself));
+            // owner, 17. 12. 2026: a page of ČSFD only by the click on "Do UNIVERSUM" – never by itself (into Zásobník ČSFD)
+            return sentByItself ? (202, "text/plain", "") : Later(() => _csfd(csfd, false));
         }
 
         if (TmdbTray.FromPage(page, title) is not { } entry)

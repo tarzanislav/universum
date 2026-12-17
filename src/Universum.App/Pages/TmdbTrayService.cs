@@ -179,6 +179,19 @@ public sealed class TmdbTrayService : ObservableObject
         var (seriesText, filmsText) = TmdbTray.Split(series?.Text, films?.Text);
         Keep(series, MediaKind.Series, seriesText);
         Keep(films, MediaKind.Movie, filmsText);
+
+        // owner, 17. 12. 2026: Zásobník ČSFD – a note of the system too
+        if (CsfdNote is null && _services.Agenda.Bin.FirstOrDefault(i => i.Uid == CsfdTray.NoteUid) is { } binned)
+        {
+            _services.Agenda.Restore(binned.Id);
+        }
+
+        if (CsfdNote is not { } csfd || csfd.Title != Loc.T("Zásobník ČSFD"))
+        {
+            var item = CsfdNoteFor();
+            item.Title = Loc.T("Zásobník ČSFD");
+            _services.Agenda.Save(item);
+        }
     }
 
     // the note of a kind, back from the bin when it is there
@@ -326,13 +339,36 @@ public sealed class TmdbTrayService : ObservableObject
         }
     }
 
+    /// <summary>The note Zásobník ČSFD (null before it is made).</summary>
+    public AgendaItem? CsfdNote => _services.Agenda.Items.FirstOrDefault(i => i.Uid == CsfdTray.NoteUid);
+
+    // the note Zásobník ČSFD, made when there is none yet (pinned, the widest card)
+    private AgendaItem CsfdNoteFor() => CsfdNote ?? new AgendaItem
+    {
+        Uid = CsfdTray.NoteUid,
+        Title = Loc.T("Zásobník ČSFD"),
+        Tags = ["ČSFD"],
+        Note = new AgendaNote { Pinned = true, Width = 2 },
+    };
+
     /// <summary>
-    /// A film or series page of ČSFD from the script (owner, 8. 11. 2026): found on TMDB by its link to IMDb, else by its
-    /// name and year (not clearly one – the likeliest, marked "over"), and added to the tray.
+    /// A film or series page of ČSFD from the script – only by the click on "Do UNIVERSUM" (owner, 17. 12. 2026): into the
+    /// note Zásobník ČSFD, not into Zásobník TMDB. A title not on TMDB is kept besides for a poster drawn by AI (TMDB poster →
+    /// Len na ČSFD, 22. 11. 2026).
     /// </summary>
     public async Task ReceiveCsfdAsync(CsfdPage page, bool byItself)
     {
-        if (await FindAsync(page) is not { } found)
+        if (byItself || page.Title is null)
+        {
+            return;
+        }
+
+        var note = CsfdNoteFor();
+        note.Text = CsfdTray.Add(note.Text, page);
+        _services.Agenda.Save(note);
+        TrayToast.Show(Loc.F("Do zásobníka ČSFD: {0}", page.Display));
+
+        if (await FindAsync(page) is null)
         {
             // owner, 22. 11. 2026: a title only on ČSFD – kept with what its page says, for a poster drawn by AI
             var kept = false;
@@ -350,24 +386,10 @@ public sealed class TmdbTrayService : ObservableObject
                 }
             }
 
-            if (!byItself)
+            if (kept)
             {
-                TrayToast.Show(kept
-                    ? Loc.F("{0} nie je na TMDB – je v TMDB poster → Len na ČSFD (plagát cez AI z obsahu ČSFD).", page.Display)
-                    : Loc.F("{0} z ČSFD sa na TMDB nenašiel – zadajte kľúč TMDB v Nastaveniach alebo pridajte titul cez TMDB.", page.Display));
+                TrayToast.Show(Loc.F("{0} nie je na TMDB – je v TMDB poster → Len na ČSFD (plagát cez AI z obsahu ČSFD).", page.Display));
             }
-
-            return;
-        }
-
-        if (found.Sure)
-        {
-            Add(found.Entry, fromBrowser: true, byItself);
-        }
-        else if (!(byItself && Entries.Any(e => e.Kind == found.Entry.Kind && e.Id == found.Entry.Id)))
-        {
-            AddUncertain(found.Entry);
-            TrayToast.Show(Loc.F("Do zásobníka TMDB: {0}", found.Entry.Display));
         }
     }
 

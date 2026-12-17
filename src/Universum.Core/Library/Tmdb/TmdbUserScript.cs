@@ -13,7 +13,14 @@ namespace Universum.Core.Library.Tmdb;
 /// </summary>
 public static class TmdbUserScript
 {
-    public const string Version = "1.4";
+    /// <summary>
+    /// The version of the script (owner, 17. 12. 2026: no installing again after an update of UNIVERSUM): "2." and the
+    /// version of UNIVERSUM – higher with every release, so the extension takes the new script by itself from UNIVERSUM on
+    /// this computer (@updateURL, @downloadURL – 127.0.0.1 with the key of this installation).
+    /// </summary>
+    public static string Version { get; } = "2." + (typeof(TmdbUserScript).Assembly.GetName().Version is { } v
+        ? string.Create(CultureInfo.InvariantCulture, $"{v.Major}.{v.Minor}.{Math.Max(v.Build, 0)}")
+        : "0.0.0");
 
     /// <summary>
     /// The script with the port, the key and the words of this installation. Its source is universum.user.js beside this

@@ -217,6 +217,11 @@ public sealed class TmdbTrayTests
         Assert.True(script.Contains("a: !button", StringComparison.Ordinal), "it says whether it sent by itself (UNIVERSUM takes those only while gathering)");
         Assert.True(matches.Contains("https://www.csfd.cz/film/*") && script.Contains("'/poster'", StringComparison.Ordinal) && script.Contains("imdb.com/title/tt", StringComparison.Ordinal),
             "ČSFD's film pages and posters too (1.3)");
+        // owner, 17. 12. 2026: the extension updates the script by itself – only from UNIVERSUM on this computer, with the key
+        Assert.True(script.Contains("// @updateURL    http://127.0.0.1:47219/universum.user.js?k=0123456789abcdef0123456789abcdef", StringComparison.Ordinal) &&
+                    script.Contains("// @downloadURL  http://127.0.0.1:47219/universum.user.js?k=0123456789abcdef0123456789abcdef", StringComparison.Ordinal) &&
+                    TmdbUserScript.Version.StartsWith("2.", StringComparison.Ordinal) && string.CompareOrdinal(TmdbUserScript.Version, "1.4") > 0,
+            "updated from this computer, a version above 1.4 – " + TmdbUserScript.Version);
         Assert.True(TmdbUserScript.Bookmarklet.StartsWith("javascript:location.href='universum://tmdb?u='", StringComparison.Ordinal), "the bookmark");
     }
 

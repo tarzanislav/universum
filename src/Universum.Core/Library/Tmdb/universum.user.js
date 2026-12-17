@@ -9,6 +9,8 @@
 // @match        https://www.csfd.sk/film/*
 // @grant        GM_xmlhttpRequest
 // @connect      127.0.0.1
+// @updateURL    http://127.0.0.1:__UNIVERSUM_PORT__/universum.user.js?k=__UNIVERSUM_KEY__
+// @downloadURL  http://127.0.0.1:__UNIVERSUM_PORT__/universum.user.js?k=__UNIVERSUM_KEY__
 // @run-at       document-idle
 // @noframes
 // ==/UserScript==

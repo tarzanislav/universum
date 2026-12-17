@@ -112,7 +112,8 @@
   const sent = 'universum-' + (CSFD ? 'csfd' : title[1]) + '-' + (CSFD ? title[1] : title[2]);
   let known = false;
   try { known = sessionStorage.getItem(sent) === '1'; } catch (e) { }
-  if (AUTOMATIC && !known) {
+  // owner, 17. 12. 2026: a page of ČSFD only by the click on its button (into Zásobník ČSFD), never by itself
+  if (AUTOMATIC && !known && !CSFD) {
     try { sessionStorage.setItem(sent, '1'); } catch (e) { }
     send(null);
   }

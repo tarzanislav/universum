@@ -267,6 +267,11 @@ internal static partial class SelfTest
             "tray: the note of series on top, the note of films under it, both the widest, neither can be deleted – " + string.Join(" | ", notes.Cards.Take(3).Select(c => c.Title)));
         trayCards[1].DeleteCommand.Execute(null);
         Check(tray.Note(MediaKind.Movie) is not null && services.Agenda.Bin.All(i => !Core.Library.Tmdb.TmdbTray.IsNote(i.Uid)), "tray: a note of the system does not go to the bin");
+        // owner, 17. 12. 2026: Zásobník ČSFD – the ČSFD page clicked is in it, under the notes of Zásobník TMDB, not to be deleted
+        var csfdCard = notes.Cards.FirstOrDefault(c => Core.Library.Tmdb.CsfdTray.IsNote(c.Record?.Uid));
+        Check(tray.CsfdNote?.Text.Contains("csfd.cz/film/12345/", StringComparison.Ordinal) == true && csfdCard is { CanDelete: false } && notes.Cards.IndexOf(csfdCard) == 2 &&
+              TrayToast.Shown.Any(s => s.Contains("ČSFD: Vymyslený film z ČSFD (2026)", StringComparison.Ordinal)),
+            "tray: Zásobník ČSFD – the page clicked, the third card, a note of the system – " + tray.CsfdNote?.Text);
 
         // the note of films emptied from its card – the series stay, the posters of the films go aside; Vrátiť puts it back
         var count = tray.Entries.Count;

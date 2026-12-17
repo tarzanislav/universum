@@ -136,7 +136,7 @@ public sealed class AgendaEditor : ObservableObject
     /// The record is a note of the system – Zásobník seriálov TMDB or Zásobník filmov TMDB (owner, 14. 11. 2026): it stays a
     /// note and cannot go to the bin (its titles can be emptied).
     /// </summary>
-    public bool IsSystem => Universum.Core.Library.Tmdb.TmdbTray.IsNote(_item?.Uid);
+    public bool IsSystem => Universum.Core.Library.Tmdb.TmdbTray.IsNote(_item?.Uid) || Universum.Core.Library.Tmdb.CsfdTray.IsNote(_item?.Uid);
 
     public bool CanDelete => _item is not null && !IsSystem;
 

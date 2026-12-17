@@ -2,7 +2,7 @@
 ; published program are passed on the command line (/DAppVersion=..., /DSourceDir=...).
 
 #ifndef AppVersion
-  #define AppVersion "0.3.39"
+  #define AppVersion "0.3.40"
 #endif
 #ifndef SourceDir
   #define SourceDir "..\publish"
